@@ -1,5 +1,6 @@
 import { isPhoneAppInstalled } from './state.js';
-import { getPlans, rpToday, fmtPlanDate } from './plans.js';
+import { getCalendarEntries, rpToday } from './plans.js';
+import { calendarWidgetHtml } from './calendar-widget.js';
 import { getThreadList } from './state.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { compressImage } from './social.js';
@@ -135,12 +136,8 @@ function widgetHTML(w){
         const today=rpToday(),filter=w.who||'all';
         if(!today){content='<span class="gp-widget-heading">'+I('fa-calendar-days')+' '+L('Календарь','Calendar')+'</span><p>'+L('Дата сюжета не установлена','Story date unknown')+'</p>';route='calendar';}
         else {
-        const all=getPlans().filter(p=>!p.done&&(filter==='all'||p.who===filter||(filter!=='both'&&p.who==='both')));
-        all.sort((a,b)=>a.date.localeCompare(b.date)||String(a.time||'99:99').localeCompare(String(b.time||'99:99')));
-        const upcoming=all.filter(p=>p.date>=today),items=(upcoming.length?upcoming:all).slice(0,w.wide?3:2);
-        const date=new Date(today+'T12:00:00'),month=date.toLocaleDateString(lang()==='en'?'en-US':'ru-RU',{month:'long'});
-        content='<span class="gp-widget-heading">'+I('fa-calendar-days')+' '+L('Календарь','Calendar')+'</span><div class="gp-widget-caldate"><b>'+Number(today.slice(8))+'</b><small>'+esc(month)+'</small></div>'+
-            (items.length?items.map(p=>'<div class="gp-widget-plan"><b>'+esc(p.date===today?(p.time||L('Сегодня','Today')):fmtPlanDate(p.date))+'</b><span>'+esc(p.text)+'</span><small>'+L(p.who==='user'?'Я':p.who==='char'?'Персонаж':'Вместе',p.who==='user'?'You':p.who==='char'?'Character':'Together')+'</small></div>').join(''):'<p>'+L('Ближайших планов нет','No upcoming plans')+'</p>');
+        const all=getCalendarEntries().filter(p=>!p.done&&(filter==='all'||p.who===filter||(filter!=='both'&&p.who==='both')));
+        content=calendarWidgetHtml(today,all,lang());
         route='calendar';
         }
     }
