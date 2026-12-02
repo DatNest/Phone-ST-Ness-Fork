@@ -5850,3 +5850,19 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-widget-calendar:not(.gp-widget-wide) .gp-mini-cal-grid>span{min-height:0}
 #gp-phone .gp-widget-calendar:not(.gp-widget-wide) .gp-mini-cal-weekday{font-size:8px}
 
+
+
+/* Upstream 2.58.40: local Apple reaction assets and non-rerendering picker. */
+#gp-phone #gp-screen.gp-reaction-host{position:relative}
+#gp-phone#gp-phone .gp-react-picker.gp-reaction-popover{position:absolute;z-index:30;grid-template-columns:repeat(7,32px);width:max-content;max-width:calc(100% - 12px);gap:2px;padding:6px;margin:0;box-sizing:border-box;animation:none;border:0;box-shadow:0 4px 18px #0003;overflow:hidden}
+#gp-phone#gp-phone .gp-reaction-popover button{width:32px;height:32px;min-width:0;min-height:0;padding:4px;border:0!important;background:transparent;box-shadow:none;transition:none}
+#gp-phone#gp-phone .gp-reaction-popover button:hover{transform:none}
+#gp-phone#gp-phone .gp-reaction-popover button.gp-selected{background:rgba(var(--gp-accent-a-rgb),.22)!important;outline:0}
+#gp-phone#gp-phone .gp-reaction-popover .gp-react-forward{color:var(--gp-text);border-left:1px solid var(--gp-border-soft)!important;border-radius:0}
+#gp-phone#gp-phone .gp-react-forward svg{width:23px;height:23px}
+#gp-phone .gp-react-chip{width:auto;max-width:100%;height:auto;min-height:25px;gap:4px;padding:2px 7px;flex-wrap:wrap;border-radius:14px;font-size:18px;line-height:1.25}
+#gp-phone #gp-msgs .gp-bubble>.gp-react-chip{position:static;display:flex;flex-wrap:wrap;width:max-content;max-width:100%;min-height:0;height:auto;gap:5px;margin:7px 0 0;padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none}
+#gp-phone #gp-msgs .gp-react-chip>span{display:inline-flex;align-items:center;gap:3px;padding:2px 5px;border-radius:14px;background:rgba(var(--gp-accent-a-rgb),.15);border:1px solid rgba(var(--gp-accent-a-rgb),.3)}
+#gp-phone .gp-apple-emoji{display:inline-block;width:24px;height:24px;object-fit:contain;vertical-align:middle}
+#gp-phone .gp-react-chip .gp-apple-emoji{width:21px;height:21px}
+#gp-phone .gp-reaction-avatar{display:inline-grid;place-items:center;width:19px;height:19px;object-fit:cover;border-radius:50%;background:var(--gp-glass-strong);font-size:10px;color:var(--gp-text)}

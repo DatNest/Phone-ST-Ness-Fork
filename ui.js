@@ -1,3 +1,5 @@
+import { bindSmsReactions, disposeSmsReactions, smsReactionChips, rememberSmsScroll, restoreSmsScroll } from './sms-reaction-ui.js';
+import { smsReactions, preserveSmsMedia } from './sms-reactions.js';
 import { openBirthdayBook } from './birthday-ui.js';
 import { cancelPhoneImageGenerations, generateStoryClock } from './social.js';
 import { clockPosts, createStoryClockSync } from './story-clock-sync.js';
@@ -808,6 +810,7 @@ export function openPhone(threadKey = null) {
 }
 
 export function closePhone() {
+    const reactionScreen=document.getElementById('gp-screen');if(reactionScreen)disposeSmsReactions(reactionScreen);
     cancelStoryClockSync();
     if (currentScreen !== 'lock') lastUnlockedScreen = currentScreen;
     parkPhoneSettings();
@@ -874,7 +877,7 @@ export function render() {
     if(modal)closePhoneSheet(modal);
     if (currentScreen === 'home' && homeInteractionBusy()) return;
     if (currentScreen !== 'home') disposePhoneHome(screen);
-    if(currentScreen!=='thread')clearThreadAppearance();
+    if(currentScreen!=='thread'){clearThreadAppearance();disposeSmsReactions(screen);}
     if(currentScreen!=='lock')clearLockAppearance();
     if(currentScreen!=='settings')parkPhoneSettings();
     if (!['phone', 'contacts'].includes(currentScreen)) stopPhoneCallTimer();
@@ -2126,19 +2129,7 @@ function renderList(screen) {
 }
 
 // ── Экран треда ──
-// ── Реакции на сообщения (как в ТГ, но FontAwesome — без стандартных эмодзи) ──
-const REACTIONS = [
-    { id: 'heart', icon: 'fa-heart', ru: 'сердечко' },
-    { id: 'like', icon: 'fa-thumbs-up', ru: 'лайк' },
-    { id: 'laugh', icon: 'fa-face-laugh-squint', ru: 'смех' },
-    { id: 'wow', icon: 'fa-face-surprise', ru: 'вау' },
-    { id: 'sad', icon: 'fa-face-sad-tear', ru: 'грусть' },
-    { id: 'angry', icon: 'fa-face-angry', ru: 'злость' },
-    { id: 'fire', icon: 'fa-fire', ru: 'огонь' },
-];
-let _reactPickerFor = null; // mi сообщения с открытым пикером
-let _reactPickerKey = null; // тред пикера (чтобы mi не «переехал» в другой чат)
-
+// Реакции: общий модуль, поддерживает прежние одиночные реакции и новые списки.
 // Перезапись JSON-тега сообщения по позиции (tel:sms или tel:out маркер юзера).
 // После записи позиции соседних тегов устаревают — но render() пересканирует чат.
 async function rewriteSmsTag(m, t, mutate) {
@@ -2182,7 +2173,9 @@ async function rewriteSmsTag(m, t, mutate) {
         }
         mutate(j);
         const kind = m.dir === 'out' ? 'out' : 'sms';
-        if (!replacePhoneMessageTag(chatMsg, tag, `<!--tel:${kind}:${JSON.stringify(j)}-->`)) return false;
+        const newTag=`<!--tel:${kind}:${JSON.stringify(j)}-->`;
+        if (!replacePhoneMessageTag(chatMsg, tag, newTag)) return false;
+        m.tagText=newTag;m.tagStart=start;m.tagEnd=start+newTag.length;
         // Подпись чата считается по длине и хвосту последнего сообщения:
         // правка в середине её не меняет, и кэш отдал бы дорисованное фото
         // как «ещё не готово». Сбрасываем явно.
@@ -2228,6 +2221,11 @@ function voiceBubbleHtml(m) {
 function renderThread(screen) {
     const t = getThread(currentThreadKey);
     if (!t) { currentScreen = 'list'; renderList(screen); return; }
+    const previousList=screen.querySelector('#gp-msgs');
+    const scrollState=previousList?.dataset.threadKey===t.key?rememberSmsScroll(previousList):null;
+    const reactionAvatar=avatarForAuthor('user');
+    const reactionBotAvatar=name=>getContactAvatar(resolveContactKey(name))||'';
+    disposeSmsReactions(screen);
     markRead(t.key);
     updateFabBadge();
 
@@ -2267,13 +2265,10 @@ function renderThread(screen) {
         const senderLabel = t.isGroup && m.dir === 'in' && m.from
             ? `<div class="gp-bubble-sender" style="color:${senderColor(m.from)}">${esc(m.from)}</div>` : '';
         const body = m.voice ? voiceBubbleHtml(m) : esc(m.text);
-        const reaction = m.react ? REACTIONS.find(r => r.id === m.react) : null;
-        const reactChip = reaction ? `<span class="gp-react-chip">${ic(reaction.icon)}</span>` : '';
-        const picker = (_reactPickerFor === mi && _reactPickerKey === t.key)
-            ? `<div class="gp-react-picker">${REACTIONS.map(r => `<button data-react="${r.id}" data-react-mi="${mi}" class="${m.react === r.id ? 'gp-selected' : ''}" title="${r.ru}">${ic(r.icon)}</button>`).join('')}</div>` : '';
+        const reactions=smsReactions(m);
+        const reactChip=smsReactionChips(m,reactionAvatar,getUserName().slice(0,1),reactionBotAvatar);
         bubbles += `
-        <div class="gp-bubble-wrap ${m.dir === 'out' ? 'gp-out' : 'gp-in'}${reaction ? ' gp-has-react' : ''}">
-            ${picker}
+        <div class="gp-bubble-wrap ${m.dir === 'out' ? 'gp-out' : 'gp-in'}${reactions.length||m.botReactions?.length ? ' gp-has-react' : ''}">
             <div class="gp-bubble${m.voice ? ' gp-bubble-voice' : ''}" data-bmi="${mi}">${senderLabel}${media}${shotHtml(m)}${body}<button class="gp-sms-del" data-smsdel="${mi}" title="${m.rpInferred ? 'Скрыть SMS из телефона (сохранить RP)' : 'Удалить'}">${ic('fa-xmark')}</button>${reactChip}</div>
             ${tm ? `<div class="gp-bubble-time">${esc(tm)}</div>` : ''}
         </div>`;
@@ -2340,7 +2335,7 @@ function renderThread(screen) {
     applyThreadAppearance(screen,t.key);
     screen.querySelector('#gp-thread-style')?.addEventListener('click',()=>editThreadAppearance(screen,t.key,{render,toast}));
     const msgs = screen.querySelector('#gp-msgs');
-    if (msgs) msgs.scrollTop = msgs.scrollHeight;
+    if(msgs){msgs.dataset.threadKey=t.key;restoreSmsScroll(msgs,scrollState);}
 
     screen.querySelector('#gp-back')?.addEventListener('click', () => {
         currentScreen = 'list';
@@ -2546,51 +2541,21 @@ function renderThread(screen) {
     });
     sendBtn?.addEventListener('click', () => doSend(t.key));
     screen.querySelector('#gp-regen')?.addEventListener('click', () => doRegen(t.key));
-    // Реакции: тап по пузырю → пикер; выбор пишет react в тег + журнал
-    screen.querySelectorAll('[data-bmi]').forEach(b => b.addEventListener('click', () => {
-        const mi = parseInt(b.getAttribute('data-bmi'));
-        const wasOpen = _reactPickerFor === mi && _reactPickerKey === t.key;
-        _reactPickerFor = wasOpen ? null : mi;
-        _reactPickerKey = t.key;
-        render();
-    }));
-    screen.querySelectorAll('[data-react]').forEach(b => b.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const mi = parseInt(b.getAttribute('data-react-mi'));
-        const m = t.messages[mi];
-        const r = REACTIONS.find(x => x.id === b.getAttribute('data-react'));
-        if (!m || !r) return;
-        const removing = m.react === r.id;
-        _reactPickerFor = null;
-        logAct('реакция', `${removing ? 'снять' : r.id} · ${m.dir === 'in' ? 'входящее' : 'своё'} #${m.idx}`);
-        if (m.rpInferred) {
-            // An RP quote is not a phone tag. Keep reactions in phone metadata;
-            // do not rewrite the narrator's prose or a player's RP post.
-            const meta = getMeta();
-            if (removing) delete meta.rpSmsReactions[m.eventId];
-            else meta.rpSmsReactions[m.eventId] = r.id;
-            saveMeta();
-            if (!removing && m.dir === 'in') logSocialToChat(`${getUserName()} ставит реакцию «${r.ru}» на сообщение ${m.from || t.name}: «${String(m.text || '').slice(0,80)}»`, {priv:true});
-            render();
-            return;
-        }
-        const ok = await rewriteSmsTag(m, t, (j) => {
-            if (removing) delete j.react;
-            else j.react = r.id;
-        });
-        if (!ok) {
-            toast('Не получилось', 'fa-circle-exclamation');
-            render();
-            return;
-        }
-        m.react = removing ? null : r.id; // мгновенно, до перескана
-        // В журнал — только НОВАЯ реакция на чужое сообщение (снятие — шум)
-        if (!removing && m.dir === 'in') {
-            logSocialToChat(`${getUserName()} ставит реакцию «${r.ru}» на сообщение ${m.from || t.name}: «${String(m.text || (m.photoDesc ? 'фото' : m.voice ? 'голосовое' : '')).slice(0, 80)}»`, { priv: true });
-        }
-        applyChatHiding();
-        render();
-    }));
+    bindSmsReactions(screen,t,{
+        avatar:reactionAvatar,initial:getUserName().slice(0,1),avatarForBot:reactionBotAvatar,
+        persist:async(message,values)=>{
+            if(message.rpInferred){
+                const meta=getMeta();if(values.length)meta.rpSmsReactions[message.eventId]=[...values];else delete meta.rpSmsReactions[message.eventId];
+                saveMeta();invalidateChatCache();return true;
+            }
+            return await rewriteSmsTag(message,t,j=>{delete j.react;j.reactions=[...values];preserveSmsMedia(j,message);});
+        },
+        saved:({message,reaction,removing})=>{
+            if(!removing&&message.dir==='in')logSocialToChat(`${getUserName()} ставит реакцию «${reaction.ru}» на сообщение ${message.from||t.name}: «${String(message.text||(message.photoDesc?'фото':message.voice?'голосовое':'')).slice(0,80)}»`,{priv:true});
+            applyChatHiding();
+        },
+        failed:()=>toast('Не получилось сохранить реакцию','fa-circle-exclamation'),
+    });
 
     // Генерация фото по описанию ММС (заглушка → реальная картинка).
     // Результат пишем в img прямо в tel:sms тег — переживает пересканирование.
@@ -2673,7 +2638,6 @@ function renderThread(screen) {
         logAct('удаление смс', `${msg.dir === 'in' ? 'входящее' : 'своё'} #${msg.idx}`);
         const ok = await deleteSmsFromChat(msg);
         if (!ok) { render(); return; }
-        _reactPickerFor = null;
         render();
         updatePhoneInjection();
         applyChatHiding();
