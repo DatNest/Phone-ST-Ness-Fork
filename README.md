@@ -54,3 +54,8 @@ Extracts the HUD scene record before truncating long messages, drops unrelated H
 ### Ness 2.60.0-ness.21 — clock context depth and inherited budget
 
 Choose 1–50 recent RP posts (default five) in clock settings; automatic and manual sync use the same count. A depth change invalidates the clock cache on next explicit sync. The response budget comes from the Connection Manager profile's completion preset, or live SillyTavern generation settings when no preset budget is available. HUD shortcut and no-background behavior remain unchanged.
+
+
+### Ness 2.60.0-ness.22 — upstream port, part 1
+
+Ports notes with drawing/search, CSS palette editor, battery/viewport, calendar/birthdays, multi-reactions with local emoji, image aspect and incomplete external-block safeguards. Existing Ness story clock and per-chat appearance remain. This is a partial upstream port; stickers, media, NPC reactions, polls, Stories questions and other remaining upstream features are not included yet. No SP Imagen-specific phone integration.
