@@ -79,9 +79,19 @@ function setupSettingsPanel() {
                     <small>ИИ ищет естественный повод в прямых и косвенных событиях RP, но может решить никому не писать. Только существующие контакты с установленной связью; без звука и без инструкций в основной чат. Переключатель «Приостановить входящие» отключает инициативу.</small>
                 </div>
                 <div class="gp-settings-wide gp-story-clock-settings">
-                    <label class="gp-settings-field gp-settings-wide"><span>Дата и время ролевой</span><small>Телефон читает дату и время HUD напрямую, если они есть в последнем RP-посте. Иначе ИИ анализирует посты и метки при открытии после изменения чата или по кнопке. Без фоновых запросов. Кэш отдельный для каждого чата.</small></label>
-                    <label class="gp-settings-field gp-settings-wide"><span>Профиль синхронизации времени</span><select id="gp-set-clock-profile" class="text_pole"></select><small>По умолчанию — профиль генерации телефона.</small></label>
-                    <label class="gp-settings-field gp-settings-wide"><span>Сколько последних RP-постов читать</span><input id="gp-set-clock-post-count" type="number" class="text_pole gp-settings-number" min="1" max="50" step="1" value="${clockPostCount(s.storyClockPostCount)}"><small>Одинаково при открытии и ручном обновлении. Лимит ответа — из пресета подключения, а не из настроек телефона.</small></label>
+                    <label class="gp-settings-field gp-settings-wide"><span>Откуда брать дату и время</span><select id="gp-set-clock-mode" class="text_pole"><option value="markers">Из меток в RP (без ИИ)</option><option value="ai">ИИ / HUD (старый режим)</option></select></label>
+                    <div id="gp-clock-markers-fields" class="gp-settings-field gp-settings-wide" style="gap:8px">
+                        <small>Читаются только два последних ролевых поста, сначала последний. Метки — точные фрагменты исходного текста, включая HTML. Время и дата ищутся отдельно; слова вроде «поздняя ночь» игнорируются. При отсутствии значения показывается прочерк, без запроса к модели.</small>
+                        <label class="gp-settings-field"><span>Время — начало метки</span><input type="text" id="gp-set-clock-time-start" class="text_pole" maxlength="512" spellcheck="false" placeholder='time='></label>
+                        <label class="gp-settings-field"><span>Время — конец метки</span><input type="text" id="gp-set-clock-time-end" class="text_pole" maxlength="512" spellcheck="false" placeholder='|'></label>
+                        <label class="gp-settings-field"><span>Дата — начало метки (необязательно)</span><input type="text" id="gp-set-clock-date-start" class="text_pole" maxlength="512" spellcheck="false" placeholder='date='></label>
+                        <label class="gp-settings-field"><span>Дата — конец метки (необязательно)</span><input type="text" id="gp-set-clock-date-end" class="text_pole" maxlength="512" spellcheck="false" placeholder='|'></label>
+                        <small>Например: time=23:40 | поздняя ночь. Начало: time=, конец: |. Можно использовать буквальный HTML-тег или \\n для переноса строки. Метки чувствительны к регистру.</small>
+                    </div>
+                    <div id="gp-clock-ai-fields" class="gp-settings-field gp-settings-wide">
+                        <label class="gp-settings-field gp-settings-wide"><span>Профиль синхронизации времени</span><select id="gp-set-clock-profile" class="text_pole"></select><small>По умолчанию — профиль генерации телефона.</small></label>
+                        <label class="gp-settings-field gp-settings-wide"><span>Сколько последних RP-постов читать</span><input id="gp-set-clock-post-count" type="number" class="text_pole gp-settings-number" min="1" max="50" step="1" value="${clockPostCount(s.storyClockPostCount)}"><small>Лимит ответа — из пресета подключения.</small></label>
+                    </div>
                     <div class="gp-settings-control-row"><button type="button" class="menu_button" id="gp-set-story-clock-refresh"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Обновить время и дату</button></div>
                     <small id="gp-story-clock-status" class="gp-settings-wide" aria-live="polite"></small>
                 </div>
@@ -520,6 +530,24 @@ function setupSettingsPanel() {
         sel.value=current;
     };
     fillClockProfiles();
+    const clockMarkerFields={'gp-set-clock-time-start':'storyClockTimeStart','gp-set-clock-time-end':'storyClockTimeEnd','gp-set-clock-date-start':'storyClockDateStart','gp-set-clock-date-end':'storyClockDateEnd'};
+    function showClockMode(){
+        const ai=getSettings().storyClockMode==='ai';
+        $('#gp-clock-ai-fields').toggleClass('gp-hidden',!ai);
+        $('#gp-clock-markers-fields').toggleClass('gp-hidden',ai);
+    }
+    $('#gp-set-clock-mode').val(getSettings().storyClockMode==='ai'?'ai':'markers').on('change',function(){
+        cancelStoryClockSync();getSettings().storyClockMode=this.value==='ai'?'ai':'markers';
+        saveSettingsDebounced();invalidateChatCache();showClockMode();refreshStoryClockStatus();
+        if(getSettings().storyClockMode==='markers')void syncPhoneStoryClock();
+    });
+    for(const [id,key] of Object.entries(clockMarkerFields)){
+        $('#'+id).val(getSettings()[key]||'').on('input',function(){
+            cancelStoryClockSync();getSettings()[key]=this.value;
+            saveSettingsDebounced();invalidateChatCache();refreshStoryClockStatus();
+        }).on('change',()=>{if(getSettings().storyClockMode==='markers')void syncPhoneStoryClock();});
+    }
+    showClockMode();
     $('#gp-set-clock-post-count').on('change',function(){
         const count=clockPostCount(this.value);
         this.value=String(count);

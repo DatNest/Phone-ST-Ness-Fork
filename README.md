@@ -59,3 +59,8 @@ Choose 1–50 recent RP posts (default five) in clock settings; automatic and ma
 ### Ness 2.60.0-ness.22 — upstream port, part 1
 
 Ports notes with drawing/search, CSS palette editor, battery/viewport, calendar/birthdays, multi-reactions with local emoji, image aspect and incomplete external-block safeguards. Existing Ness story clock and per-chat appearance remain. This is a partial upstream port; stickers, media, NPC reactions, polls, Stories questions and other remaining upstream features are not included yet. No SP Imagen-specific phone integration.
+
+
+### Ness 2.60.0-ness.23 — local story clock
+
+Default mode reads literal start/end markers for time and optional date in the latest two actual RP posts, including supported raw/ExtBlocks metadata. Numeric 24-hour time only, no AI requests or stale AI cache. Legacy AI/HUD mode is opt-in. Clock settings are extension-wide; values are resolved separately per chat. No artificial clock advancement.
