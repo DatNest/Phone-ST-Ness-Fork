@@ -14,25 +14,33 @@ export function getNotes() {
     return m.notes;
 }
 
-export function addNote(text) {
+export function addNote(text, drawing = null) {
     const t = String(text || '').trim();
-    if (!t) return null;
-    const note = { id: genId(), text: t.slice(0, 2000), time: Date.now(), shared: false };
+    if (!t && !drawing?.strokes?.length) return null;
+    const note = { id: genId(), text: t.slice(0, 20000), time: Date.now(), shared: false, drawing: structuredClone(drawing) };
     getNotes().unshift(note);
     saveMeta();
     return note;
 }
 
-export function updateNote(id, text) {
+const pendingNoteJournals=new WeakMap();
+export function updateNote(id, text, drawing) {
     const n = getNotes().find(x => x.id === id);
     if (!n) return false;
-    n.text = String(text || '').trim().slice(0, 2000);
+    n.text = String(text || '').trim().slice(0, 20000);
+    if (drawing !== undefined) n.drawing = structuredClone(drawing);
     n.time = Date.now();
     saveMeta();
     // Открытую заметку правим и в истории: старая строка журнала устарела
     if (n.shared) {
-        removeJournalEntry(noteMarker(n.id));
-        journalNote(n, 'правит');
+        clearTimeout(pendingNoteJournals.get(n));
+        const owner=getMeta();
+        pendingNoteJournals.set(n,setTimeout(async()=>{
+            pendingNoteJournals.delete(n);
+            if(getMeta()!==owner||!n.shared||!getNotes().includes(n))return;
+            await removeJournalEntry(noteMarker(n.id));
+            if(getMeta()===owner&&n.shared&&getNotes().includes(n))journalNote(n,'правит');
+        },400));
     }
     return true;
 }
@@ -53,7 +61,7 @@ function noteMarker(id) { return `note:${id}`; }
 function journalNote(n, verb) {
     try {
         logSocialToChat(`${getUserName()} ${verb} заметку в телефоне: «${String(n.text).slice(0, 400)}»`,
-            { marker: noteMarker(n.id), priv: true });
+            { marker: noteMarker(n.id), priv: true, advance:false });
     } catch (e) { /* ignore */ }
 }
 

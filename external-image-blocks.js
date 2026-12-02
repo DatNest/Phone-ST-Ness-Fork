@@ -1,3 +1,4 @@
+import { requireCompleteImagePrompt } from './image-prompt-completion.js';
 import { extensionNames, extension_settings } from '../../../extensions.js';
 import { getSettings, stripThink } from './state.js';
 
@@ -150,5 +151,6 @@ export async function generatePhoneBlockPrompt(post, { imageContext = '', parser
     try { data = await pending; }
     finally { signal?.removeEventListener('abort', abort); }
     if (signal?.aborted) throw new DOMException('Генерация остановлена', 'AbortError');
+    requireCompleteImagePrompt(data);
     return await parseExternalImagePrompt(ApiService.extractMessageFromData(data, preset), parser, block.name);
 }

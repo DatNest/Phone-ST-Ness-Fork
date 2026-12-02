@@ -1,3 +1,4 @@
+import { smsReactions } from './sms-reactions.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { PHONE_APPS, phoneAppId, phoneAppInstalled, phoneTagApp } from './phone-apps.js';
 
@@ -14,7 +15,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.21';
+export const GP_VERSION = '2.60.0-ness.22';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -1258,7 +1259,7 @@ function scanChatUncached() {
                 const tagStart = text.indexOf(om[0]);
                 const entry = { dir: 'out', text: displayBody, idx: i, time, tagStart, tagEnd: tagStart + om[0].length, tagText: om[0] };
                 if (isVoice) entry.voice = true;
-                if (j.react) entry.react = String(j.react);
+                entry.reactions=smsReactions(j);entry.botReactions=Array.isArray(j.botReactions)?j.botReactions.filter(r=>r&&typeof r.from==='string'&&typeof r.emoji==='string'):[];
                 // Фото: путь из маркера (надёжно — часть текста) ИЛИ из extra.media (ST-нативно)
                 if (j.img) entry.img = j.img;
                 else {
@@ -1331,7 +1332,7 @@ function scanChatUncached() {
                 // Сгенерированное фото ММС (кнопка на заглушке пишет img в тег)
                 if (j.img) entry.img = String(j.img);
                 // Реакция юзера на сообщение (пишется в тег из UI)
-                if (j.react) entry.react = String(j.react);
+                entry.reactions=smsReactions(j);entry.botReactions=Array.isArray(j.botReactions)?j.botReactions.filter(r=>r&&typeof r.from==='string'&&typeof r.emoji==='string'):[];
                 // Скрин поста из соцсети или канала: карточку рисует телефон
                 if (j.shot) entry.shot = j.shot;
                 if (j.chat) {
@@ -1374,7 +1375,7 @@ function scanChatUncached() {
                     dir: found.dir, text: found.text, idx: i, time,
                     from: found.dir === 'in' ? found.from : undefined,
                     tagStart: found.sourceOffset, // numeric position for unread/sorting only; no tagEnd/tagText
-                    eventId, rpInferred: true, react: getMeta().rpSmsReactions[eventId] || null,
+                    eventId, rpInferred: true, reactions: smsReactions(Array.isArray(getMeta().rpSmsReactions[eventId])?{reactions:getMeta().rpSmsReactions[eventId]}:{react:getMeta().rpSmsReactions[eventId]}),
                     // No tagStart / tagText: this RP narration must remain
                     // untouched by edit/reaction/delete actions.
                 };

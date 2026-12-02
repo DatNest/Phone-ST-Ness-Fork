@@ -1,3 +1,6 @@
+import { bindSmsReactions, disposeSmsReactions, smsReactionChips, rememberSmsScroll, restoreSmsScroll } from './sms-reaction-ui.js';
+import { smsReactions, preserveSmsMedia } from './sms-reactions.js';
+import { openBirthdayBook } from './birthday-ui.js';
 import { cancelPhoneImageGenerations, generateStoryClock } from './social.js';
 import { clockPosts, createStoryClockSync } from './story-clock-sync.js';
 import { isPhoneOnlyClockMessage } from './story-clock-guard.js';
@@ -84,7 +87,10 @@ import { appearanceSettings, saveAppearance, perChatAppearanceEnabled, setPerCha
 import { renderPhoneBook, callBadge, stopPhoneCallTimer, startPhoneCall } from './calls.js';
 import { getDiscord, findDServer, findDChannel, refreshDiscordServers, createOwnDServer, refreshDChannel, postToDChannel, deleteDServer, addDMember, delDMember, markDChannelRead } from './discord.js';
 import { getTwitch, findStream, refreshStreams, tickStream, donateToStream, startMyStream, tickMyStream, endMyStream, getTwitchNick, setTwitchNick } from './twitch.js';
-import { getNotes, addNote, updateNote, deleteNote, toggleNoteShared } from './notes.js';
+import { renderNotesApp } from './notes-ui.js';
+import { mountCssPalette } from './theme-css-colors.js';
+import { bindPhoneViewport } from './phone-viewport.js';
+import { phoneStatusMarkup, refreshPhoneStatus, bindPhoneBattery } from './phone-status.js';
 import {
     tinderEnabled, getTinder, getTinderMe, saveTinderMe, setTinderMePhoto,
     addTinderProfiles, currentCard, findProfile, swipeTinder, undoSwipe,
@@ -92,7 +98,7 @@ import {
     matchByContactKey, isInAppMatch, giveNumberTo, ensureMatchContact,
 } from './tinder.js';
 import {
-    getPlans, addPlan, togglePlan, deletePlan, groupedPlans, plansBadgeCount,
+    getPlans, getBirthdays, addPlan, togglePlan, deletePlan, groupedPlans, plansBadgeCount,
     fmtPlanDate, rpToday, PLAN_WHO, monthGrid, monthOf, shiftMonth, plansByDate, daysBetween, harvestPlanTags,
 } from './plans.js';
 import { tr, trDom, lang, DAYS_I18N, MONTHS_I18N } from './i18n.js';
@@ -497,19 +503,14 @@ function createPhone() {
     ov.innerHTML = `
         <div id="gp-phone">
             <div class="gp-island"></div>
-            <div class="gp-statusbar">
-                <span id="gp-clock">--:--</span>
-                <span class="gp-status-right">
-                    <span id="gp-rpdate" class="gp-rpdate"></span>
-                    <button type="button" class="gp-quiet-indicator" id="gp-quiet-indicator" title="Входящие приостановлены" aria-label="Входящие приостановлены" ${getSettings().quietMode ? '' : 'hidden'}>${ic('fa-bell-slash')}</button>
-                    ${ic('fa-signal')}${ic('fa-wifi')}${ic('fa-battery-three-quarters')}
-                    <button class="gp-close" id="gp-close" title="Закрыть">${ic('fa-xmark')}</button>
-                </span>
-            </div>
+            <div class="gp-statusbar">${phoneStatusMarkup(getSettings())}</div>
             <div id="gp-screen"></div>
             <div class="gp-homebar" title="Закрыть"></div>
         </div>`;
+    const statusRight=ov.querySelector('.gp-status-right');
+    const closeControl=document.createElement('button');closeControl.type='button';closeControl.className='gp-close';closeControl.id='gp-close';closeControl.title='Закрыть';closeControl.setAttribute('aria-label','Закрыть');closeControl.innerHTML=ic('fa-xmark');statusRight.append(closeControl);
     document.body.appendChild(ov);
+    bindPhoneViewport(ov);bindPhoneBattery(ov.querySelector('#gp-phone'),getSettings);
     ov.addEventListener('pointerdown', (e) => {
         if (e.target === ov) closePhone();
     });
@@ -809,6 +810,7 @@ export function openPhone(threadKey = null) {
 }
 
 export function closePhone() {
+    const reactionScreen=document.getElementById('gp-screen');if(reactionScreen)disposeSmsReactions(reactionScreen);
     cancelStoryClockSync();
     if (currentScreen !== 'lock') lastUnlockedScreen = currentScreen;
     parkPhoneSettings();
@@ -845,10 +847,11 @@ function tickClock() {
     if (homeClock) homeClock.textContent=storyTime;
     const rp = document.getElementById('gp-rpdate');
     if (rp) {
-        rp.textContent = rpDt?.label || '';
+        rp.textContent = rpDt?.label || '';rp.hidden=!rp.textContent;
     }
     const dateText=rpDt?.day?(Number.isInteger(rpDt.year)?DAYS_I18N[lang()][new Date(rpDt.year,rpDt.month-1,rpDt.day).getDay()]+', ':'')+rpDt.day+' '+MONTHS_I18N[lang()][rpDt.month-1]:tr('Дата сюжета не установлена');
     document.querySelectorAll('#gp-screen .gp-lock-date, #gp-screen .gp-home-date').forEach(el=>{el.textContent=dateText;});
+    refreshPhoneStatus(document.getElementById('gp-phone'),getSettings());
     refreshStoryClockStatus();
 }
 
@@ -874,7 +877,7 @@ export function render() {
     if(modal)closePhoneSheet(modal);
     if (currentScreen === 'home' && homeInteractionBusy()) return;
     if (currentScreen !== 'home') disposePhoneHome(screen);
-    if(currentScreen!=='thread')clearThreadAppearance();
+    if(currentScreen!=='thread'){clearThreadAppearance();disposeSmsReactions(screen);}
     if(currentScreen!=='lock')clearLockAppearance();
     if(currentScreen!=='settings')parkPhoneSettings();
     if (!['phone', 'contacts'].includes(currentScreen)) stopPhoneCallTimer();
@@ -1611,6 +1614,7 @@ function renderAppearance(screen) {
                 <h3>Свой CSS</h3>
                 <textarea id="gp-app-css" class="gp-theme-css" rows="10" spellcheck="false" placeholder="/* #gp-phone, .gp-bubble, .gp-tw-card, .gp-app-icon ... */"></textarea>
                 <button class="gp-save-preset" id="gp-app-css-apply" type="button">${ic('fa-check')} Применить CSS</button>
+                <div id="gp-css-palette"></div>
             </section>`;
 
     // Карусель тем живёт своей прокруткой: её позицию тоже надо перенести,
@@ -1966,10 +1970,12 @@ function renderAppearance(screen) {
     // ── Свой CSS (перенесён из панели расширения) ──
     const cssArea = screen.querySelector('#gp-app-css');
     if (cssArea) cssArea.value = s.customCss || '';
+    const palette=screen.querySelector('#gp-css-palette');
+    const saveCss=()=>{appearanceSettings().customCss=cssArea?.value||'';saveAppearance();applySkin();};
+    const refreshPalette=()=>{if(palette&&cssArea)mountCssPalette(palette,cssArea,saveCss,getSettings().lang==='en');};
+    refreshPalette();
     screen.querySelector('#gp-app-css-apply')?.addEventListener('click', () => {
-        appearanceSettings().customCss = cssArea?.value || '';
-        saveAppearance();
-        applySkin();
+        saveCss();refreshPalette();
         toast('CSS применён', 'fa-check');
     });
 
@@ -2123,19 +2129,7 @@ function renderList(screen) {
 }
 
 // ── Экран треда ──
-// ── Реакции на сообщения (как в ТГ, но FontAwesome — без стандартных эмодзи) ──
-const REACTIONS = [
-    { id: 'heart', icon: 'fa-heart', ru: 'сердечко' },
-    { id: 'like', icon: 'fa-thumbs-up', ru: 'лайк' },
-    { id: 'laugh', icon: 'fa-face-laugh-squint', ru: 'смех' },
-    { id: 'wow', icon: 'fa-face-surprise', ru: 'вау' },
-    { id: 'sad', icon: 'fa-face-sad-tear', ru: 'грусть' },
-    { id: 'angry', icon: 'fa-face-angry', ru: 'злость' },
-    { id: 'fire', icon: 'fa-fire', ru: 'огонь' },
-];
-let _reactPickerFor = null; // mi сообщения с открытым пикером
-let _reactPickerKey = null; // тред пикера (чтобы mi не «переехал» в другой чат)
-
+// Реакции: общий модуль, поддерживает прежние одиночные реакции и новые списки.
 // Перезапись JSON-тега сообщения по позиции (tel:sms или tel:out маркер юзера).
 // После записи позиции соседних тегов устаревают — но render() пересканирует чат.
 async function rewriteSmsTag(m, t, mutate) {
@@ -2179,7 +2173,9 @@ async function rewriteSmsTag(m, t, mutate) {
         }
         mutate(j);
         const kind = m.dir === 'out' ? 'out' : 'sms';
-        if (!replacePhoneMessageTag(chatMsg, tag, `<!--tel:${kind}:${JSON.stringify(j)}-->`)) return false;
+        const newTag=`<!--tel:${kind}:${JSON.stringify(j)}-->`;
+        if (!replacePhoneMessageTag(chatMsg, tag, newTag)) return false;
+        m.tagText=newTag;m.tagStart=start;m.tagEnd=start+newTag.length;
         // Подпись чата считается по длине и хвосту последнего сообщения:
         // правка в середине её не меняет, и кэш отдал бы дорисованное фото
         // как «ещё не готово». Сбрасываем явно.
@@ -2225,6 +2221,11 @@ function voiceBubbleHtml(m) {
 function renderThread(screen) {
     const t = getThread(currentThreadKey);
     if (!t) { currentScreen = 'list'; renderList(screen); return; }
+    const previousList=screen.querySelector('#gp-msgs');
+    const scrollState=previousList?.dataset.threadKey===t.key?rememberSmsScroll(previousList):null;
+    const reactionAvatar=avatarForAuthor('user');
+    const reactionBotAvatar=name=>getContactAvatar(resolveContactKey(name))||'';
+    disposeSmsReactions(screen);
     markRead(t.key);
     updateFabBadge();
 
@@ -2264,13 +2265,10 @@ function renderThread(screen) {
         const senderLabel = t.isGroup && m.dir === 'in' && m.from
             ? `<div class="gp-bubble-sender" style="color:${senderColor(m.from)}">${esc(m.from)}</div>` : '';
         const body = m.voice ? voiceBubbleHtml(m) : esc(m.text);
-        const reaction = m.react ? REACTIONS.find(r => r.id === m.react) : null;
-        const reactChip = reaction ? `<span class="gp-react-chip">${ic(reaction.icon)}</span>` : '';
-        const picker = (_reactPickerFor === mi && _reactPickerKey === t.key)
-            ? `<div class="gp-react-picker">${REACTIONS.map(r => `<button data-react="${r.id}" data-react-mi="${mi}" class="${m.react === r.id ? 'gp-selected' : ''}" title="${r.ru}">${ic(r.icon)}</button>`).join('')}</div>` : '';
+        const reactions=smsReactions(m);
+        const reactChip=smsReactionChips(m,reactionAvatar,getUserName().slice(0,1),reactionBotAvatar);
         bubbles += `
-        <div class="gp-bubble-wrap ${m.dir === 'out' ? 'gp-out' : 'gp-in'}${reaction ? ' gp-has-react' : ''}">
-            ${picker}
+        <div class="gp-bubble-wrap ${m.dir === 'out' ? 'gp-out' : 'gp-in'}${reactions.length||m.botReactions?.length ? ' gp-has-react' : ''}">
             <div class="gp-bubble${m.voice ? ' gp-bubble-voice' : ''}" data-bmi="${mi}">${senderLabel}${media}${shotHtml(m)}${body}<button class="gp-sms-del" data-smsdel="${mi}" title="${m.rpInferred ? 'Скрыть SMS из телефона (сохранить RP)' : 'Удалить'}">${ic('fa-xmark')}</button>${reactChip}</div>
             ${tm ? `<div class="gp-bubble-time">${esc(tm)}</div>` : ''}
         </div>`;
@@ -2337,7 +2335,7 @@ function renderThread(screen) {
     applyThreadAppearance(screen,t.key);
     screen.querySelector('#gp-thread-style')?.addEventListener('click',()=>editThreadAppearance(screen,t.key,{render,toast}));
     const msgs = screen.querySelector('#gp-msgs');
-    if (msgs) msgs.scrollTop = msgs.scrollHeight;
+    if(msgs){msgs.dataset.threadKey=t.key;restoreSmsScroll(msgs,scrollState);}
 
     screen.querySelector('#gp-back')?.addEventListener('click', () => {
         currentScreen = 'list';
@@ -2543,51 +2541,21 @@ function renderThread(screen) {
     });
     sendBtn?.addEventListener('click', () => doSend(t.key));
     screen.querySelector('#gp-regen')?.addEventListener('click', () => doRegen(t.key));
-    // Реакции: тап по пузырю → пикер; выбор пишет react в тег + журнал
-    screen.querySelectorAll('[data-bmi]').forEach(b => b.addEventListener('click', () => {
-        const mi = parseInt(b.getAttribute('data-bmi'));
-        const wasOpen = _reactPickerFor === mi && _reactPickerKey === t.key;
-        _reactPickerFor = wasOpen ? null : mi;
-        _reactPickerKey = t.key;
-        render();
-    }));
-    screen.querySelectorAll('[data-react]').forEach(b => b.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const mi = parseInt(b.getAttribute('data-react-mi'));
-        const m = t.messages[mi];
-        const r = REACTIONS.find(x => x.id === b.getAttribute('data-react'));
-        if (!m || !r) return;
-        const removing = m.react === r.id;
-        _reactPickerFor = null;
-        logAct('реакция', `${removing ? 'снять' : r.id} · ${m.dir === 'in' ? 'входящее' : 'своё'} #${m.idx}`);
-        if (m.rpInferred) {
-            // An RP quote is not a phone tag. Keep reactions in phone metadata;
-            // do not rewrite the narrator's prose or a player's RP post.
-            const meta = getMeta();
-            if (removing) delete meta.rpSmsReactions[m.eventId];
-            else meta.rpSmsReactions[m.eventId] = r.id;
-            saveMeta();
-            if (!removing && m.dir === 'in') logSocialToChat(`${getUserName()} ставит реакцию «${r.ru}» на сообщение ${m.from || t.name}: «${String(m.text || '').slice(0,80)}»`, {priv:true});
-            render();
-            return;
-        }
-        const ok = await rewriteSmsTag(m, t, (j) => {
-            if (removing) delete j.react;
-            else j.react = r.id;
-        });
-        if (!ok) {
-            toast('Не получилось', 'fa-circle-exclamation');
-            render();
-            return;
-        }
-        m.react = removing ? null : r.id; // мгновенно, до перескана
-        // В журнал — только НОВАЯ реакция на чужое сообщение (снятие — шум)
-        if (!removing && m.dir === 'in') {
-            logSocialToChat(`${getUserName()} ставит реакцию «${r.ru}» на сообщение ${m.from || t.name}: «${String(m.text || (m.photoDesc ? 'фото' : m.voice ? 'голосовое' : '')).slice(0, 80)}»`, { priv: true });
-        }
-        applyChatHiding();
-        render();
-    }));
+    bindSmsReactions(screen,t,{
+        avatar:reactionAvatar,initial:getUserName().slice(0,1),avatarForBot:reactionBotAvatar,
+        persist:async(message,values)=>{
+            if(message.rpInferred){
+                const meta=getMeta();if(values.length)meta.rpSmsReactions[message.eventId]=[...values];else delete meta.rpSmsReactions[message.eventId];
+                saveMeta();invalidateChatCache();return true;
+            }
+            return await rewriteSmsTag(message,t,j=>{delete j.react;j.reactions=[...values];preserveSmsMedia(j,message);});
+        },
+        saved:({message,reaction,removing})=>{
+            if(!removing&&message.dir==='in')logSocialToChat(`${getUserName()} ставит реакцию «${reaction.ru}» на сообщение ${message.from||t.name}: «${String(message.text||(message.photoDesc?'фото':message.voice?'голосовое':'')).slice(0,80)}»`,{priv:true});
+            applyChatHiding();
+        },
+        failed:()=>toast('Не получилось сохранить реакцию','fa-circle-exclamation'),
+    });
 
     // Генерация фото по описанию ММС (заглушка → реальная картинка).
     // Результат пишем в img прямо в tel:sms тег — переживает пересканирование.
@@ -2670,7 +2638,6 @@ function renderThread(screen) {
         logAct('удаление смс', `${msg.dir === 'in' ? 'входящее' : 'своё'} #${msg.idx}`);
         const ok = await deleteSmsFromChat(msg);
         if (!ok) { render(); return; }
-        _reactPickerFor = null;
         render();
         updatePhoneInjection();
         applyChatHiding();
@@ -5733,12 +5700,12 @@ let _planDay = '';     // выбранный день
 function planRowHtml(p) {
     return `
     <div class="gp-plan${p.done ? ' gp-done' : ''}${p.cancelled ? ' gp-plan-cancelled' : ''}">
-        <label class="gp-plan-check"><input type="checkbox" data-plantoggle="${esc(p.id)}" aria-label="${esc(p.text)}" ${p.done ? 'checked' : ''}></label>
+        ${p.kind === 'birthday' ? `<span class="gp-plan-birthday-icon" aria-label="${tr('День рождения')}">${ic('fa-cake-candles')}</span>` : `<label class="gp-plan-check"><input type="checkbox" data-plantoggle="${esc(p.id)}" aria-label="${esc(p.text)}" ${p.done ? 'checked' : ''}></label>`}
         <div class="gp-plan-body">
             <div class="gp-plan-text">${esc(p.text)}</div>
             <div class="gp-plan-meta">
                 <span>${esc(fmtPlanDate(p.date))}${p.time ? ` · ${esc(p.time)}` : ''}</span>
-                <span class="gp-plan-who">${esc(PLAN_WHO[p.who] || PLAN_WHO.user)}</span>
+                <span class="gp-plan-who">${p.kind === 'birthday' ? (lang() === 'en' ? 'Every year' : 'Каждый год') : esc(PLAN_WHO[p.who] || PLAN_WHO.user)}</span>
                 ${p.cancelled ? '<span class="gp-plan-status">'+tr('Отменено')+'</span>' : p.done ? '<span class="gp-plan-status">'+tr('Выполнено')+'</span>' : ''}
                 ${p.source === 'rp' ? `<span class="gp-plan-src" title="Из ролевой">${ic('fa-comment')}</span>` : ''}
             </div>
@@ -5770,7 +5737,7 @@ function renderPlans(screen) {
     const grid = cells.map(c => `
         <button class="gp-cal-day${c.inMonth ? '' : ' gp-out'}${c.isToday ? ' gp-today' : ''}${c.iso === _planDay ? ' gp-sel' : ''}" data-calday="${c.iso}">
             <span>${c.day}</span>
-            ${c.total ? `<i class="${c.open ? (c.past ? 'gp-late' : '') : 'gp-done'}"></i>` : ''}
+            ${c.total ? `<i class="${c.birthday ? 'gp-birthday-day' : c.open ? (c.past ? 'gp-late' : '') : 'gp-done'}"></i>` : ''}
         </button>`).join('');
 
     const planList = (arr, empty) => (arr.length
@@ -5794,6 +5761,7 @@ function renderPlans(screen) {
                 <div class="gp-cal-week">${week.map(d => `<span>${d}</span>`).join('')}</div>
                 <div class="gp-cal-grid">${grid}</div>
             </div>
+            <button type="button" class="gp-cal-birthdays-button" id="gp-birthdays-open">${ic('fa-cake-candles')}<span>${lang() === 'en' ? 'Birthdays' : 'Дни рождения'}</span><small>${getBirthdays().length}</small>${ic('fa-chevron-right')}</button>
             <div class="gp-chan-section">${_planDay === today ? 'Сегодня' : esc(fmtPlanDate(_planDay))}</div>
             ${planList(dayPlans, 'В этот день пусто')}
             <div class="gp-notes-editor gp-plan-editor">
@@ -5812,6 +5780,10 @@ function renderPlans(screen) {
         </div>`);
 
     screen.querySelector('#gp-back')?.addEventListener('click', () => goto('home'));
+    screen.querySelector('#gp-birthdays-open')?.addEventListener('click', () => openBirthdayBook(screen, {
+        changed: () => { updatePhoneInjection(); render(); },
+        openDate: date => { _planDay = date; _planMonth = monthOf(date); render(); },
+    }));
     screen.querySelector('#gp-cal-prev')?.addEventListener('click', () => { _planMonth = shiftMonth(_planMonth, -1); render(); });
     screen.querySelector('#gp-cal-next')?.addEventListener('click', () => { _planMonth = shiftMonth(_planMonth, 1); render(); });
     screen.querySelectorAll('[data-calday]').forEach(b => b.addEventListener('click', () => {
@@ -5850,62 +5822,8 @@ function renderPlans(screen) {
 }
 
 function renderNotes(screen) {
-    currentScreen = 'notes';
-    const notes = getNotes();
-    const editing = _noteEditId ? notes.find(n => n.id === _noteEditId) : null;
-    setHtmlKeepScroll(screen, '.gp-notes-scroll', `
-        <div class="gp-header gp-thread-header">
-            <button class="gp-iconbtn" id="gp-back">${ic('fa-chevron-left')}</button>
-            <div class="gp-title gp-title-app gp-notes-title">Заметки</div>
-            <span style="width:32px"></span>
-        </div>
-        
-        <div class="gp-notes-scroll">
-            <div class="gp-notes-editor">
-                <textarea id="gp-note-text" rows="3" placeholder="Новая заметка..."></textarea>
-                <button class="gp-primary" id="gp-note-save">${editing ? 'Сохранить' : 'Добавить'}</button>
-                ${editing ? `<button class="gp-secondary gp-unequip" id="gp-note-cancel">Отменить правку</button>` : ''}
-            </div>
-            ${notes.length === 0 ? `<div class="gp-empty-text" style="padding:12px 6px">Заметок пока нет. Секретные видишь только ты; с глазом — фоновое знание для нарратора.</div>`
-                : notes.map(n => `
-                <div class="gp-note${n.shared ? ' gp-note-shared' : ''}">
-                    <div class="gp-note-text" data-edit-note="${esc(n.id)}" title="Нажми, чтобы отредактировать">${esc(n.text)}</div>
-                    <div class="gp-note-meta">
-                        <span class="gp-tw-time">${esc(timeAgo(n.time))}${n.shared ? ' · видна модели' : ' · секретная'}</span>
-                        <button class="gp-iconbtn gp-note-eye${n.shared ? ' gp-btn-on' : ''}" data-share-note="${esc(n.id)}" title="${n.shared ? 'Сделать секретной' : 'Показать модели (фоново)'}">${ic(n.shared ? 'fa-eye' : 'fa-eye-slash')}</button>
-                        <button class="gp-bank-tx-del" data-del-note="${esc(n.id)}" title="Удалить">${ic('fa-xmark')}</button>
-                    </div>
-                </div>`).join('')}
-        </div>`);
-    const area = screen.querySelector('#gp-note-text');
-    if (editing && area) area.value = editing.text;
-    screen.querySelector('#gp-back')?.addEventListener('click', () => { _noteEditId = null; goto('home'); });
-    screen.querySelector('#gp-note-save')?.addEventListener('click', () => {
-        const text = area?.value.trim();
-        if (!text) return;
-        if (_noteEditId) { updateNote(_noteEditId, text); _noteEditId = null; }
-        else addNote(text);
-        updatePhoneInjection();
-        render();
-    });
-    screen.querySelector('#gp-note-cancel')?.addEventListener('click', () => { _noteEditId = null; render(); });
-    screen.querySelectorAll('[data-edit-note]').forEach(el => el.addEventListener('click', () => {
-        _noteEditId = el.getAttribute('data-edit-note'); render();
-    }));
-    screen.querySelectorAll('[data-share-note]').forEach(btn => btn.addEventListener('click', () => {
-        toggleNoteShared(btn.getAttribute('data-share-note'));
-        updatePhoneInjection();
-        render();
-    }));
-    screen.querySelectorAll('[data-del-note]').forEach(btn => btn.addEventListener('click', () => {
-        if (confirm('Удалить заметку?')) {
-            const id = btn.getAttribute('data-del-note');
-            deleteNote(id);
-            if (_noteEditId === id) _noteEditId = null;
-            updatePhoneInjection();
-            render();
-        }
-    }));
+    currentScreen='notes';
+    renderNotesApp(screen,{onHome:()=>goto('home'),onChange:updatePhoneInjection,icon:ic});
 }
 
 // ═══ СКАМ-СМС: доставка призраком ═══
