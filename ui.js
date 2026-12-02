@@ -84,7 +84,10 @@ import { appearanceSettings, saveAppearance, perChatAppearanceEnabled, setPerCha
 import { renderPhoneBook, callBadge, stopPhoneCallTimer, startPhoneCall } from './calls.js';
 import { getDiscord, findDServer, findDChannel, refreshDiscordServers, createOwnDServer, refreshDChannel, postToDChannel, deleteDServer, addDMember, delDMember, markDChannelRead } from './discord.js';
 import { getTwitch, findStream, refreshStreams, tickStream, donateToStream, startMyStream, tickMyStream, endMyStream, getTwitchNick, setTwitchNick } from './twitch.js';
-import { getNotes, addNote, updateNote, deleteNote, toggleNoteShared } from './notes.js';
+import { renderNotesApp } from './notes-ui.js';
+import { mountCssPalette } from './theme-css-colors.js';
+import { bindPhoneViewport } from './phone-viewport.js';
+import { phoneStatusMarkup, refreshPhoneStatus, bindPhoneBattery } from './phone-status.js';
 import {
     tinderEnabled, getTinder, getTinderMe, saveTinderMe, setTinderMePhoto,
     addTinderProfiles, currentCard, findProfile, swipeTinder, undoSwipe,
@@ -497,19 +500,14 @@ function createPhone() {
     ov.innerHTML = `
         <div id="gp-phone">
             <div class="gp-island"></div>
-            <div class="gp-statusbar">
-                <span id="gp-clock">--:--</span>
-                <span class="gp-status-right">
-                    <span id="gp-rpdate" class="gp-rpdate"></span>
-                    <button type="button" class="gp-quiet-indicator" id="gp-quiet-indicator" title="Входящие приостановлены" aria-label="Входящие приостановлены" ${getSettings().quietMode ? '' : 'hidden'}>${ic('fa-bell-slash')}</button>
-                    ${ic('fa-signal')}${ic('fa-wifi')}${ic('fa-battery-three-quarters')}
-                    <button class="gp-close" id="gp-close" title="Закрыть">${ic('fa-xmark')}</button>
-                </span>
-            </div>
+            <div class="gp-statusbar">${phoneStatusMarkup(getSettings())}</div>
             <div id="gp-screen"></div>
             <div class="gp-homebar" title="Закрыть"></div>
         </div>`;
+    const statusRight=ov.querySelector('.gp-status-right');
+    const closeControl=document.createElement('button');closeControl.type='button';closeControl.className='gp-close';closeControl.id='gp-close';closeControl.title='Закрыть';closeControl.setAttribute('aria-label','Закрыть');closeControl.innerHTML=ic('fa-xmark');statusRight.append(closeControl);
     document.body.appendChild(ov);
+    bindPhoneViewport(ov);bindPhoneBattery(ov.querySelector('#gp-phone'),getSettings);
     ov.addEventListener('pointerdown', (e) => {
         if (e.target === ov) closePhone();
     });
@@ -845,10 +843,11 @@ function tickClock() {
     if (homeClock) homeClock.textContent=storyTime;
     const rp = document.getElementById('gp-rpdate');
     if (rp) {
-        rp.textContent = rpDt?.label || '';
+        rp.textContent = rpDt?.label || '';rp.hidden=!rp.textContent;
     }
     const dateText=rpDt?.day?(Number.isInteger(rpDt.year)?DAYS_I18N[lang()][new Date(rpDt.year,rpDt.month-1,rpDt.day).getDay()]+', ':'')+rpDt.day+' '+MONTHS_I18N[lang()][rpDt.month-1]:tr('Дата сюжета не установлена');
     document.querySelectorAll('#gp-screen .gp-lock-date, #gp-screen .gp-home-date').forEach(el=>{el.textContent=dateText;});
+    refreshPhoneStatus(document.getElementById('gp-phone'),getSettings());
     refreshStoryClockStatus();
 }
 
@@ -1611,6 +1610,7 @@ function renderAppearance(screen) {
                 <h3>Свой CSS</h3>
                 <textarea id="gp-app-css" class="gp-theme-css" rows="10" spellcheck="false" placeholder="/* #gp-phone, .gp-bubble, .gp-tw-card, .gp-app-icon ... */"></textarea>
                 <button class="gp-save-preset" id="gp-app-css-apply" type="button">${ic('fa-check')} Применить CSS</button>
+                <div id="gp-css-palette"></div>
             </section>`;
 
     // Карусель тем живёт своей прокруткой: её позицию тоже надо перенести,
@@ -1966,10 +1966,12 @@ function renderAppearance(screen) {
     // ── Свой CSS (перенесён из панели расширения) ──
     const cssArea = screen.querySelector('#gp-app-css');
     if (cssArea) cssArea.value = s.customCss || '';
+    const palette=screen.querySelector('#gp-css-palette');
+    const saveCss=()=>{appearanceSettings().customCss=cssArea?.value||'';saveAppearance();applySkin();};
+    const refreshPalette=()=>{if(palette&&cssArea)mountCssPalette(palette,cssArea,saveCss,getSettings().lang==='en');};
+    refreshPalette();
     screen.querySelector('#gp-app-css-apply')?.addEventListener('click', () => {
-        appearanceSettings().customCss = cssArea?.value || '';
-        saveAppearance();
-        applySkin();
+        saveCss();refreshPalette();
         toast('CSS применён', 'fa-check');
     });
 
@@ -5850,62 +5852,8 @@ function renderPlans(screen) {
 }
 
 function renderNotes(screen) {
-    currentScreen = 'notes';
-    const notes = getNotes();
-    const editing = _noteEditId ? notes.find(n => n.id === _noteEditId) : null;
-    setHtmlKeepScroll(screen, '.gp-notes-scroll', `
-        <div class="gp-header gp-thread-header">
-            <button class="gp-iconbtn" id="gp-back">${ic('fa-chevron-left')}</button>
-            <div class="gp-title gp-title-app gp-notes-title">Заметки</div>
-            <span style="width:32px"></span>
-        </div>
-        
-        <div class="gp-notes-scroll">
-            <div class="gp-notes-editor">
-                <textarea id="gp-note-text" rows="3" placeholder="Новая заметка..."></textarea>
-                <button class="gp-primary" id="gp-note-save">${editing ? 'Сохранить' : 'Добавить'}</button>
-                ${editing ? `<button class="gp-secondary gp-unequip" id="gp-note-cancel">Отменить правку</button>` : ''}
-            </div>
-            ${notes.length === 0 ? `<div class="gp-empty-text" style="padding:12px 6px">Заметок пока нет. Секретные видишь только ты; с глазом — фоновое знание для нарратора.</div>`
-                : notes.map(n => `
-                <div class="gp-note${n.shared ? ' gp-note-shared' : ''}">
-                    <div class="gp-note-text" data-edit-note="${esc(n.id)}" title="Нажми, чтобы отредактировать">${esc(n.text)}</div>
-                    <div class="gp-note-meta">
-                        <span class="gp-tw-time">${esc(timeAgo(n.time))}${n.shared ? ' · видна модели' : ' · секретная'}</span>
-                        <button class="gp-iconbtn gp-note-eye${n.shared ? ' gp-btn-on' : ''}" data-share-note="${esc(n.id)}" title="${n.shared ? 'Сделать секретной' : 'Показать модели (фоново)'}">${ic(n.shared ? 'fa-eye' : 'fa-eye-slash')}</button>
-                        <button class="gp-bank-tx-del" data-del-note="${esc(n.id)}" title="Удалить">${ic('fa-xmark')}</button>
-                    </div>
-                </div>`).join('')}
-        </div>`);
-    const area = screen.querySelector('#gp-note-text');
-    if (editing && area) area.value = editing.text;
-    screen.querySelector('#gp-back')?.addEventListener('click', () => { _noteEditId = null; goto('home'); });
-    screen.querySelector('#gp-note-save')?.addEventListener('click', () => {
-        const text = area?.value.trim();
-        if (!text) return;
-        if (_noteEditId) { updateNote(_noteEditId, text); _noteEditId = null; }
-        else addNote(text);
-        updatePhoneInjection();
-        render();
-    });
-    screen.querySelector('#gp-note-cancel')?.addEventListener('click', () => { _noteEditId = null; render(); });
-    screen.querySelectorAll('[data-edit-note]').forEach(el => el.addEventListener('click', () => {
-        _noteEditId = el.getAttribute('data-edit-note'); render();
-    }));
-    screen.querySelectorAll('[data-share-note]').forEach(btn => btn.addEventListener('click', () => {
-        toggleNoteShared(btn.getAttribute('data-share-note'));
-        updatePhoneInjection();
-        render();
-    }));
-    screen.querySelectorAll('[data-del-note]').forEach(btn => btn.addEventListener('click', () => {
-        if (confirm('Удалить заметку?')) {
-            const id = btn.getAttribute('data-del-note');
-            deleteNote(id);
-            if (_noteEditId === id) _noteEditId = null;
-            updatePhoneInjection();
-            render();
-        }
-    }));
+    currentScreen='notes';
+    renderNotesApp(screen,{onHome:()=>goto('home'),onChange:updatePhoneInjection,icon:ic});
 }
 
 // ═══ СКАМ-СМС: доставка призраком ═══

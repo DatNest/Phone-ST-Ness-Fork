@@ -1,3 +1,4 @@
+import { resolvePhoneImageAspect } from './image-aspect.js';
 import { isPhoneAppInstalled, phoneAppForThread } from './state.js';
 import { phonePlatformApp } from './phone-apps.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
@@ -3527,7 +3528,7 @@ async function _generatePostImage(post, onStatus = null, signal = null, cancelKe
     }
     if (signal) genOptions.signal = signal;
     // post.aspect (сторис 9:16, стрим 16:9) важнее глобального квадрата
-    const wantAspect = post.aspect || externalInstruction?.aspectRatio || (st.imageGenSquare !== false ? '1:1' : null);
+    const wantAspect = resolvePhoneImageAspect(post.aspect || externalInstruction?.aspectRatio || (st.imageGenSquare !== false ? '1:1' : null),requestSettings);
     if (wantAspect) genOptions.aspectRatio = wantAspect;
 
     try {
@@ -3665,7 +3666,7 @@ async function _generateViaBuiltin(post, { prompt, wantChar, isUserPost, onStatu
 
     const model = effectiveModel(imgCfg);
     // post.aspect (сторис 9:16, стрим 16:9) важнее глобального квадрата
-    const aspect = post.aspect || instruction?.aspectRatio || (st.imageGenSquare !== false ? '1:1' : (imgCfg.aspectRatio || '1:1'));
+    const aspect = resolvePhoneImageAspect(post.aspect || instruction?.aspectRatio || (st.imageGenSquare !== false ? '1:1' : (imgCfg.aspectRatio || '1:1')),imgCfg);
 
     // Стиль форка: телефонный (если выбран) или активный
     let style = '';
