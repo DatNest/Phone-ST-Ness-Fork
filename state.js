@@ -1,3 +1,4 @@
+import { readLocalStoryClock } from './story-clock-markers.js';
 import { smsReactions } from './sms-reactions.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { PHONE_APPS, phoneAppId, phoneAppInstalled, phoneTagApp } from './phone-apps.js';
@@ -15,7 +16,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.22';
+export const GP_VERSION = '2.60.0-ness.23';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -39,6 +40,11 @@ const defaultSettings = () => ({
     // Профиль подключения для генерации соцсетей ('' = текущий API через generateRaw,
     // изолированно от пресета). Отдельный профиль дополнительно включает вижн.
     socialProfileId: '',
+    storyClockMode: 'markers',
+    storyClockTimeStart: 'time=',
+    storyClockTimeEnd: '|',
+    storyClockDateStart: 'date=',
+    storyClockDateEnd: '|',
     storyClockProfileId: '',
     storyClockPostCount: 5,
     // Префилл ответа: отдельное финальное assistant-сообщение с началом JSON.
@@ -1145,9 +1151,12 @@ export function extractTemporalContext(text, base = null) {
     return { raw: mentions.join(' | ').slice(0, 300), normalized };
 }
 
-// Current RP clock: synchronous per-chat AI result. No request or parsing here.
-export function invalidateStoryClockCache() { /* compatibility: cache is content-addressed */ }
+// Local mode is synchronous and independent of the old AI cache. Every consumer
+// (calendar, notifications, phone UI) sees the same latest two RP posts.
+export function invalidateStoryClockCache() { /* cache is content-addressed */ }
 export function getRpDateTime() {
+    const settings=getSettings();
+    if(settings.storyClockMode!=='ai')return readLocalStoryClock(SillyTavern.getContext()?.chat||[],settings,isPhoneOnlyClockMessage);
     return chat_metadata?.[META_KEY]?.storyClockAi?.value || null;
 }
 

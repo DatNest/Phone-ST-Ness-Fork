@@ -736,16 +736,18 @@ const storyClockSync=createStoryClockSync({
 });
 export function cancelStoryClockSync(){storyClockSync.cancel();}
 export function refreshStoryClockStatus(){
-    const state=storyClockSync.status(),dt=getRpDateTime(),el=document.getElementById('gp-story-clock-status');
+    const local=getSettings().storyClockMode!=='ai',state=local?{busy:false,error:''}:storyClockSync.status(),dt=getRpDateTime(),el=document.getElementById('gp-story-clock-status');
     if(el){
         const date=dt?.day?(dt.year?dt.label+'.'+dt.year:dt.label+' (год неизвестен)'):'не найдена';
         const time=dt?.hours!==undefined?String(dt.hours).padStart(2,'0')+':'+String(dt.minutes).padStart(2,'0'):'не найдено';
-        el.textContent=state.busy?'ИИ читает RP-посты…':state.error?'Ошибка синхронизации: '+state.error:'Дата: '+date+' · Время: '+time+(dt?.source==='rp-hud'?' · HUD (без запроса)':dt?.source==='rp-hud-last'?' · Последние подтверждённые часы HUD':dt?.source==='rp-ai'?' · ИИ':'');
+        el.textContent=state.busy?'ИИ читает RP-посты…':state.error?'Ошибка синхронизации: '+state.error:'Дата: '+date+' · Время: '+time+(local?' · По меткам (без ИИ)':dt?.source==='rp-hud'?' · HUD (без запроса)':dt?.source==='rp-hud-last'?' · Последние подтверждённые часы HUD':dt?.source==='rp-ai'?' · ИИ':'');
     }
     const btn=document.getElementById('gp-set-story-clock-refresh');if(btn)btn.disabled=state.busy;
 }
 export async function syncPhoneStoryClock(options={}){
-    const result=await storyClockSync.sync(options);
+    const local=getSettings().storyClockMode!=='ai';
+    const result=local?(getRpDateTime()?'updated':'empty'):await storyClockSync.sync(options);
+    if(local)refreshStoryClockStatus();
     if(isPhoneOpen()){
         tickClock();
         if(result==='updated'){try{notifyDeliveries();notifyBankReminders();}catch(e){console.warn('[GlassPhone] clock notifications',e);}}
@@ -835,7 +837,7 @@ function togglePhone() {
 
 function tickClock() {
     const rpDt = getRpDateTime();
-    const syncing=storyClockSync.status().busy;
+    const syncing=getSettings().storyClockMode==='ai'&&storyClockSync.status().busy;
     const el = document.getElementById('gp-clock');
     if (el) {
         const known = rpDt?.hours !== undefined;
