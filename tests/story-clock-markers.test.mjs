@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readLocalStoryClock } from '../story-clock-markers.js';
+import { isPhoneOnlyClockMessage } from '../story-clock-guard.js';
+const config={storyClockTimeStart:'<time>',storyClockTimeEnd:'</time>',storyClockDateStart:'<date>',storyClockDateEnd:'</date>'};
+const read=(chat,s=config)=>readLocalStoryClock(chat,s,isPhoneOnlyClockMessage);
+const post=mes=>({mes});
+test('literal tags, descriptive labels, optional seconds, dates and late night',()=>{
+ assert.deepEqual(read([post('<time>23:40 | поздняя ночь</time><date>среда, 02.12.2026</date>')]),{year:2026,month:12,day:2,label:'02.12',hours:23,minutes:40,source:'rp-markers'});
+ assert.equal(read([post('<time>7:05:10, утро</time>')]).minutes,5);
+ assert.equal(read([post('<time>19</time>')]).hours,19);
+ assert.equal(read([post('<time>поздняя ночь</time>')]),null);
+ assert.equal(read([post('<time>24:00</time>')]),null);
+ assert.equal(read([post('<time>17:90</time>')]),null);
+ assert.equal(read([post('<time>123:45</time>')]),null);
+ assert.equal(read([post('<date>31.02.2026</date>')]),null);
+ assert.equal(read([post('<date>2026-02-31</date>')]),null);
+ assert.equal(read([post('<date>2 декабря 2026</date>')]).day,2);
+});
+test('only latest two genuine RP posts, ignore dialogue and hidden reasoning',()=>{
+ const old=post('<time>06:30</time><date>2026-12-01</date>');
+ const previous=post('<time>21:35</time><date>2026-12-02</date>');
+ const latest=post('Встреча в 15:20. <think><time>01:05</time></think> <time>22:10</time>');
+ assert.equal(read([old,previous,latest]).hours,22);
+ assert.equal(read([old,previous,latest]).day,2);
+ assert.equal(read([old,previous,post('встреча в 15:20')]).hours,21);
+ assert.equal(read([old,post('без метки'),post('ещё пост')]),null);
+ assert.equal(read([previous,post('новый пост'),{mes:'<time>09:00</time>',is_system:true},{mes:'<!--tel:log--> <time>07:00</time>'}]).hours,21);
+});
+test('external metadata and same-post precedence, edits, swipes and settings changes',()=>{
+ const msg={mes:'RP',extra:{extblocks:'<time>18:05</time>',display_text:'<time>19:00</time>'}};
+ const chat=[msg];
+ assert.equal(read(chat).hours,18);
+ msg.extra.extblocks='<time>20:15</time>';assert.equal(read(chat).hours,20);
+ msg.mes='RP <time>23:09</time>';assert.equal(read(chat).hours,23);
+ assert.equal(read(chat,{...config,storyClockTimeStart:'<missing>'}),null);
+ assert.equal(read([post('<time>19:40')]),null);
+ assert.equal(read([post('<time>17:20 <time>18:00</time>')]).hours,18);
+ assert.equal(read([post('time=10:30\nДень')],{storyClockTimeStart:'time=',storyClockTimeEnd:'\\n'}).hours,10);
+ assert.equal(read([post('<!-- HT date=2025-09-03 | time=17:22 | when=ранний вечер -->')],{storyClockTimeStart:'time=',storyClockTimeEnd:'|',storyClockDateStart:'date=',storyClockDateEnd:'|'}).hours,17);
+});
+test('local mode never enters AI sync; all apps share local getter',()=>{
+ const src=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ assert.match(src('state.js'),/storyClockMode: 'markers'/);
+ assert.match(src('state.js'),/if\(settings\.storyClockMode!=='ai'\)return readLocalStoryClock/);
+ assert.match(src('ui.js'),/const result=local\?\(getRpDateTime\(\)\?'updated':'empty'\):await storyClockSync\.sync/);
+ assert.match(src('index.js'),/cancelStoryClockSync\(\);getSettings\(\)\.storyClockMode=/);
+ assert.match(src('plans.js'),/const d = getRpDateTime\(\)/);
+});
