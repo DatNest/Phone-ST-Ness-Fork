@@ -87,7 +87,8 @@ import { renderPhoneBrowser, renderPhoneMaps } from './web-ui.js';
 import { enhancePhoneHome, homeInteractionBusy, disposePhoneHome } from './home-layout.js';
 import { bindLockSwipe } from './phone-gestures.js';
 import { applySettingsPalette } from './settings-palette.js';
-import { withCachedPhoneScan,withPhoneReadBatch } from './state.js';
+import { withCachedPhoneScan,withPhoneReadBatch,groupMemberColors,displayName } from './state.js';
+import {memberColor} from './group-member-colors.js';
 import {smsDeliveryId,deliveryPending,revealSmsBatch} from './sms-delivery.js';
 import { PHONE_APPS } from './phone-apps.js';
 import { appearanceSettings, saveAppearance, perChatAppearanceEnabled, setPerChatAppearance, exportAppearance, importAppearance, iconFromFile, applyHomeIconImages } from './appearance-profiles.js';
@@ -2267,7 +2268,9 @@ function renderThread(screen) {
     const previousList=screen.querySelector('#gp-msgs');
     const scrollState=previousList?.dataset.threadKey===t.key?rememberSmsScroll(previousList):null;
     const reactionAvatar=avatarForAuthor('user');
-    const reactionBotAvatar=name=>getContactAvatar(resolveContactKey(name))||'';
+    const senderMemo=new Map(),colors=t.isGroup?groupMemberColors(t.key):{};
+    function senderInfo(name){if(!senderMemo.has(name)){const key=resolveContactKey(name);senderMemo.set(name,{name:displayName(key,name),avatar:getContactAvatar(key)||'',color:memberColor(colors,key)});}return senderMemo.get(name);}
+    const reactionBotAvatar=name=>senderInfo(name).avatar;
     disposeSmsReactions(screen);
     markRead(t.key);
     updateFabBadge();
@@ -2307,15 +2310,16 @@ function renderThread(screen) {
         }
         // В группе подписываем отправителя входящих — КАЖДОМУ свой цвет
         // (тот же хэш, что у аватара-градиента → цвет ника совпадает с аватаром)
-        const senderLabel = t.isGroup && m.dir === 'in' && m.from
-            ? `<div class="gp-bubble-sender" style="color:${senderColor(m.from)}">${esc(m.from)}</div>` : '';
+        const groupSender=t.isGroup&&m.dir==='in'&&m.from?senderInfo(m.from):null;
+        const senderLabel=groupSender?`<div class="gp-bubble-sender gp-group-sender" style="--gp-member-color:${groupSender.color}">${avatarHtml(groupSender.name,groupSender.avatar,'gp-avatar gp-group-sender-avatar')}<span>${esc(groupSender.name)}</span><i class="gp-member-dot" aria-hidden="true"></i></div>`:'';
+
         const body = m.voice ? voiceBubbleHtml(m) : esc(m.text);
         const reactions=smsReactions(m);
         const reactChip=smsReactionChips(m,reactionAvatar,getUserName().slice(0,1),reactionBotAvatar);
         const pending=deliveryPending(m,delivery);
         bubbles += `
         <div class="gp-bubble-wrap ${m.dir === 'out' ? 'gp-out' : 'gp-in'}${reactions.length||m.botReactions?.length ? ' gp-has-react' : ''}" ${pending?'hidden data-sms-delivery="'+m.deliveryOrder+'"':''}>
-            <div class="gp-bubble${m.voice ? ' gp-bubble-voice' : ''}" data-bmi="${mi}">${senderLabel}${media}${shotHtml(m)}${body}<button class="gp-sms-del" data-smsdel="${mi}" title="${m.rpInferred ? 'Скрыть SMS из телефона (сохранить RP)' : 'Удалить'}">${ic('fa-xmark')}</button>${reactChip}</div>
+            <div class="gp-bubble${m.voice ? ' gp-bubble-voice' : ''}${groupSender?' gp-group-message':''}" data-bmi="${mi}">${senderLabel}${media}${shotHtml(m)}${body}<button class="gp-sms-del" data-smsdel="${mi}" title="${m.rpInferred ? 'Скрыть SMS из телефона (сохранить RP)' : 'Удалить'}">${ic('fa-xmark')}</button>${reactChip}</div>
             ${tm ? `<div class="gp-bubble-time">${esc(tm)}</div>` : ''}
         </div>`;
     }

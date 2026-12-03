@@ -34,6 +34,7 @@ import { logReq, logOk, logFail } from './debug-log.js';
 import { addIgActivity } from './instagram-state.js';
 import { narratorMode, narratorGuidance, roleplayCast } from './narrator-context.js';
 import { socialPromptExtras } from './social-prompt-overrides.js';
+import {GROUP_REPLY_LIMIT} from './group-member-colors.js';
 import { extractNarrativeSocial, sameSocialPost } from './roleplay-social.js';
 
 function requirePhoneApp(app) {
@@ -1712,12 +1713,13 @@ ${groupViews?'Each member sees only their own knownMessages list; these historie
 ${isGroup?groupNotesPrompt(thread,groupEvent):''}
 These app messages supplement the roleplay history above. Remember this participant's own story scenes and established relationship when answering. Forwarded messages disclose ONLY the excerpts in "shared.messages". Do not assume omitted lines, quote unshared wording, or read the source conversation. A plausible inference must remain an inference. Background story guides the author; each speaker only knows what they witnessed or were told.
 ${separatePhoto ? `The current photo has been analyzed by a vision model. Visible contents: ${JSON.stringify(separatePhoto)}. React to these visible details; do not invent additional contents.` : image ? 'The current photo is ATTACHED. Describe visible contents in "photo_description" and react to what you see.' : 'No current photo is attached. Keep "photo_description" empty; do not invent its contents.'}
-Write 1-5 natural short messages ${groupEvent?'reacting to the current membership event':'responding to the current conversation'}, without narration, user actions, HTML or phone tags. ${isGroup ? 'Only established listed group members may reply; "from" is the member name. Members may talk to each other, not only to the persona. Do not force every member to speak.' : `Every reply has "from":${JSON.stringify(contactName)}.`} If unavailable or unwilling, return "replies":[]. Voice entries are transcripts the speaker hears.
+Write ${isGroup?'up to '+GROUP_REPLY_LIMIT:'1-5'} message bubbles ${groupEvent?'reacting to the current membership event':'responding to the current conversation'}, without narration, user actions, HTML or phone tags. ${isGroup ? 'Only established listed group members may reply; "from" is the member name. Repeated sender names in consecutive reply objects are valid. The list is ordered, not a quota.' : `Every reply has "from":${JSON.stringify(contactName)}.`} If unavailable or unwilling, return "replies":[]. Voice entries are transcripts the speaker hears.
+${isGroup?'EDITABLE GROUP CHAT WRITING RULES:\n'+socialPromptExtras(getSettings(),'groupSms'):''}
 Optional "voice":true marks a spoken transcript; "photo":"visible scene" describes an MMS the speaker actually sends. Optional "forward":{"app":"msg","messages":[{"author":"original speaker","text":"shared line"}]} may share excerpts from the replying character's own correspondence, consistent with established events. It never grants access to another phone.
 ${groupEvent ? 'Membership reaction only. No payments, calendar changes or new membership actions.' : regenerate ? 'This replaces wording of an existing reply. Do not repeat or create financial/calendar actions.' : privateBankPrompt(isGroup ? 'the named sender of each reply (an established group member)' : contactName) + (isPhoneAppInstalled('bank') ? ' Put payments in that sender\'s reply object.' : '') + (isPhoneAppInstalled('calendar') ? ' Optional "plans" in that reply records only a newly confirmed agreement from this conversation: {"date":"DD.MM.YYYY","time":"HH:MM","text":"specific plan","who":"user|char|both"}. To explicitly cancel/complete/reschedule a plan already discussed here, use its exact text with "status":"cancelled|done|open" and date/time when known. Suggestions and time passing are not completion; never invent user actions or repeat recorded plans.' : '')}
 ${uiLangLine()}
 Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender","text":"message"${isPhoneAppInstalled('bank')?',"bank":[]':''}${isPhoneAppInstalled('calendar')?',"plans":[]':''}}]}.`;
-    const raw = await socialGen(prompt, { app: phoneAppForThread(threadKey || contactName), maxTokens: 2200, image: separatePhoto ? null : image, prefill: '{"photo_description":"' });
+    const raw = await socialGen(prompt, { app: phoneAppForThread(threadKey || contactName), maxTokens: isGroup?3200:2200, image: separatePhoto ? null : image, prefill: '{"photo_description":"' });
     if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) throw Object.assign(new Error('Запрос отменён'), { name: 'AbortError' });
     const obj = parseJsonObject(raw);
     if (!obj || !Array.isArray(obj.replies)) throw new Error('Не удалось прочитать ответ SMS');
@@ -1731,7 +1733,7 @@ Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender",
             bank: isPhoneAppInstalled('bank') && !regenerate && !groupEvent && Array.isArray(reply.bank) ? reply.bank.slice(0, 5) : [],
             plans: isPhoneAppInstalled('calendar') && !regenerate && !groupEvent && Array.isArray(reply.plans) ? reply.plans.slice(0, 5) : [],
         };
-    }).filter(reply => reply.from && (reply.text || reply.forward || reply.photo)).slice(0, 5);
+    }).filter(reply => reply.from && (reply.text || reply.forward || reply.photo)).slice(0,isGroup?GROUP_REPLY_LIMIT:5);
     return { desc: String(separatePhoto || obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000), replies };
 }
 

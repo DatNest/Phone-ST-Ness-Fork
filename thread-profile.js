@@ -1,4 +1,4 @@
-import { getMeta, getThread, resolveContactKey, renameContact, addManualContact, saveMeta, isSmsBlocked, randomNumber, saveGroupNotes } from './state.js';
+import { getMeta, getThread, resolveContactKey, renameContact, addManualContact, saveMeta, isSmsBlocked, randomNumber, saveGroupNotes, groupMemberColors, saveGroupMemberColors, displayName } from './state.js';
 import { getContactAvatar, setContactAvatar, handleFor, setContactHandle, compressImage } from './social.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
@@ -6,6 +6,7 @@ import { editThreadAppearance } from './thread-appearance.js';
 import { lang } from './i18n.js';
 import { applyProfileTheme,profileSourcesHtml,bindProfileSources } from './profile-sources-ui.js';
 import {characterSourceKey} from './character-sources-core.js';
+import {memberColor,defaultMemberColor} from './group-member-colors.js';
 import { contactAvatarGeneratorHtml, bindContactAvatarGenerator } from './contact-avatar-ui.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,6 +14,8 @@ const I=n=>'<i class="fa-solid '+n+'" aria-hidden="true"></i>';
 function avatar(t){const url=getContactAvatar(t.key);return url?'<img src="'+esc(url)+'" alt="">':'<span>'+esc(t.name.slice(0,1).toUpperCase())+'</span>';}
 export function openThreadProfile(screen,thread,api){
     const t=getThread(thread.key)||thread,root=getMeta(),src=getContactAvatar(t.key),handle=t.isGroup?'':handleFor('contact:'+t.key,t.originalName||t.name);
+    const colors=t.isGroup?groupMemberColors(t.key):{};
+    const colorRows=(t.members||[]).map(name=>{const key=resolveContactKey(name),label=displayName(key,name),src=getContactAvatar(key);return '<div class="gp-member-color-row" data-member-key="'+esc(key)+'"><span class="gp-member-color-avatar">'+(src?'<img src="'+esc(src)+'" alt="" loading="lazy">':esc(label.slice(0,1).toUpperCase()))+'</span><span class="gp-member-color-name">'+esc(label)+'</span><input type="color" value="'+memberColor(colors,key)+'" aria-label="'+esc(L('Цвет: ','Color: ')+label)+'"><button type="button" data-color-reset title="'+L('Вернуть автоматический цвет','Reset to automatic color')+'" aria-label="'+L('Вернуть автоматический цвет','Reset to automatic color')+'">'+I('fa-rotate-left')+'</button></div>';}).join('');
     const shade=openPhoneSheet(screen,t.name,'<div class="gp-contact-profile">'+
         '<div class="gp-contact-profile-hero"><div class="gp-contact-profile-backdrop"></div><div class="gp-contact-avatar-wrap"><button type="button" class="gp-profile-avatar" id="gp-profile-avatar" aria-label="'+L('Изменить фото контакта','Change contact photo')+'">'+(t.isGroup?I('fa-users'):avatar(t))+'</button>'+
         '<input type="file" accept="image/*" id="gp-profile-avatar-file" hidden>'+(!t.isGroup?contactAvatarGeneratorHtml():'')+'</div><h1>'+esc(t.name)+'</h1><p>'+esc(t.isGroup?(t.members||[]).join(', '):t.originalName+' · '+handle)+'</p>'+
@@ -21,7 +24,7 @@ export function openThreadProfile(screen,thread,api){
         '<div class="gp-profile-fields"><label>'+L('Имя в твоих контактах','Your saved name')+'<input id="gp-profile-name" maxlength="60" value="'+esc(t.name)+'"></label>'+
         (!t.isGroup?'<label>'+L('Ник','Handle')+'<input id="gp-profile-handle" maxlength="21" value="'+esc(handle)+'"></label><label>'+L('Номер телефона','Phone number')+'<div class="gp-profile-number-row"><input id="gp-profile-number" maxlength="60" value="'+esc(t.number)+'"><button type="button" id="gp-profile-number-generate" title="'+L('Сгенерировать номер','Generate number')+'" aria-label="'+L('Сгенерировать номер','Generate number')+'">'+I('fa-rotate-right')+'</button></div></label>':'')+
         (t.isGroup?'<label>'+L('Заметка чата для ИИ','Group notes for AI')+'<textarea id="gp-group-notes" rows="5" maxlength="6000" placeholder="'+L('Тема, отношения участников, общие шутки, о чём говорить…','Topic, relationships, shared jokes, conversation focus…')+'">'+esc(t.notes||'')+'</textarea><small>'+L('Только в запросах этой группы. Участники не получают заметку как сообщение.','Only in this group’s model requests. Not sent as a chat message.')+'</small></label>':'')+
-        (!t.isGroup?profileSourcesHtml({character:true}):'')+
+        (t.isGroup?'<details class="gp-profile-sources gp-group-colors"><summary><i class="fa-solid fa-palette"></i><span>'+L('Цвета участников','Member colors')+'</span><small>'+String(t.members?.length||0)+'</small></summary><div class="gp-ps-body"><p>'+L('Цвет имени и ободка аватарки в этой группе.','Name and avatar ring color in this group.')+'</p>'+colorRows+'</div></details>':profileSourcesHtml({character:true}))+
         '<button class="gp-web-primary" id="gp-profile-save">'+L('Сохранить изменения','Save changes')+'</button></div>'+
         '<div class="gp-profile-actions">'+(!t.isGroup?'<button data-profile-legacy="gp-sms-block">'+I(isSmsBlocked(t.key)?'fa-lock-open':'fa-ban')+' '+L(isSmsBlocked(t.key)?'Разблокировать SMS':'Заблокировать SMS',isSmsBlocked(t.key)?'Unblock SMS':'Block SMS')+'</button>':'<button data-profile-legacy="gp-add-member">'+I('fa-user-plus')+' '+L('Добавить участника','Add a member')+'</button><button data-profile-legacy="gp-kick-member">'+I('fa-user-minus')+' '+L('Убрать участника','Remove a member')+'</button>')+
         (screen.querySelector('#gp-tin-open')?'<button data-profile-legacy="gp-tin-open">'+I('fa-fire')+' '+L('Анкета в Тиндере','Dating profile')+'</button>':'')+
@@ -29,6 +32,11 @@ export function openThreadProfile(screen,thread,api){
     shade.classList.add('gp-contact-profile-shade');
     applyProfileTheme(shade.querySelector('.gp-web-sheet'));
     if(!t.isGroup)bindProfileSources(shade,{key:characterSourceKey(resolveContactKey(t.key)),name:t.originalName||t.name,character:true});
+    shade.querySelectorAll('.gp-member-color-row').forEach(row=>{
+        const key=row.dataset.memberKey,input=row.querySelector('input[type=color]');
+        input.oninput=()=>{Object.defineProperty(colors,key,{value:input.value,writable:true,configurable:true,enumerable:true});};
+        row.querySelector('[data-color-reset]').onclick=()=>{delete colors[key];input.value=defaultMemberColor(key);};
+    });
     if(src)shade.querySelector('.gp-contact-profile-backdrop').style.backgroundImage='url('+JSON.stringify(src)+')';
     const avatarButton=shade.querySelector('#gp-profile-avatar'),file=shade.querySelector('#gp-profile-avatar-file');
     if(!t.isGroup)shade.cleanup=bindContactAvatarGenerator(shade,{contact:()=>({key:t.key,name:t.originalName||t.name}),toast:api.toast,
@@ -45,7 +53,7 @@ export function openThreadProfile(screen,thread,api){
     shade.querySelector('#gp-profile-save').onclick=()=>{
         if(getMeta()!==root)return;
         const name=shade.querySelector('#gp-profile-name').value.trim();renameContact(t.key,name);
-        if(t.isGroup)saveGroupNotes(t.key,shade.querySelector('#gp-group-notes').value);
+        if(t.isGroup){saveGroupNotes(t.key,shade.querySelector('#gp-group-notes').value);saveGroupMemberColors(t.key,colors);}
         if(!t.isGroup){
             const nick=shade.querySelector('#gp-profile-handle').value.trim();if(nick!==handle)setContactHandle(t.key,nick);
             const number=shade.querySelector('#gp-profile-number').value.trim();

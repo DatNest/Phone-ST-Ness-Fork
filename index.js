@@ -146,10 +146,11 @@ function setupSettingsPanel() {
         </details>
 
         <details class="gp-settings-group" id="gp-social-prompt-editor">
-            <summary><i class="fa-solid fa-pen-to-square"></i><span><b>Редактор промптов соцсетей</b><small>Правки без редактирования форка · экспорт / импорт JSON</small></span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
+            <summary><i class="fa-solid fa-pen-to-square"></i><span><b>Редактор промптов телефона</b><small>Правки без редактирования форка · экспорт / импорт JSON</small></span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
             <div class="gp-settings-group-body gp-settings-grid">
                 <p class="gp-settings-wide">Эти правила дополняют технический промпт, не заменяя проверку автора и формат JSON. Можно менять здесь или экспортировать файл, отредактировать в любом текстовом редакторе и импортировать обратно.</p>
                 <label class="gp-settings-field gp-settings-wide"><span>Как пишут люди вообще</span><textarea data-social-prompt="global" class="text_pole" rows="5" spellcheck="false"></textarea></label>
+                <label class="gp-settings-field gp-settings-wide"><span>Групповые SMS · стиль переписки</span><textarea data-social-prompt="groupSms" class="text_pole" rows="9" spellcheck="false"></textarea><small>Общий для всех групп. Заметки отдельного чата дополняют эти правила. JSON и проверка участников остаются в коде.</small></label>
                 <label class="gp-settings-field gp-settings-wide"><span>X — лента постов</span><textarea data-social-prompt="twitterFeed" class="text_pole" rows="5" spellcheck="false"></textarea></label>
                 <label class="gp-settings-field gp-settings-wide"><span>X — комментарии</span><textarea data-social-prompt="twitterComments" class="text_pole" rows="5" spellcheck="false"></textarea></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Instagram — посты</span><textarea data-social-prompt="instagramFeed" class="text_pole" rows="4" spellcheck="false"></textarea></label>

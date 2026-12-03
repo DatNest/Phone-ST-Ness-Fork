@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {memberColor,defaultMemberColor,normalizeMemberColors,GROUP_REPLY_LIMIT} from '../group-member-colors.js';
+import {PHONE_SOCIAL_PROMPT_DEFAULTS,normalizedSocialPrompts,socialPromptExtras} from '../social-prompt-overrides.js';
+test('valid per-member color, fallback, independent group palette',()=>{const a=normalizeMemberColors({aang:'#ABCDEF',sora:'invalid'});assert.equal(memberColor(a,'aang'),'#abcdef');assert.equal(memberColor(a,'sora'),defaultMemberColor('sora'));assert.equal(memberColor({},'aang'),defaultMemberColor('aang'));assert.equal(Object.keys(a).length,1);assert.equal(GROUP_REPLY_LIMIT,10);});
+test('editable group prompt survives export normalization without replacing other fields',()=>{const settings={socialPromptOverrides:normalizedSocialPrompts({groupSms:'Custom chat style',twitterFeed:'Twitter style'})};assert.ok(socialPromptExtras(settings,'groupSms').includes('Custom chat style'));assert.ok(!socialPromptExtras(settings,'groupSms').includes('Twitter style'));assert.ok(PHONE_SOCIAL_PROMPT_DEFAULTS.groupSms.includes('OPEN beat'));assert.equal(normalizedSocialPrompts({groupSms:''}).groupSms,'');});

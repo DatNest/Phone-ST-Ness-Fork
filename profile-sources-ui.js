@@ -45,7 +45,13 @@ export function bindProfileSources(host,{key,name,mode='social',apply,defaultPer
    if(row.type==='entry'||row.type==='world'){
     const sel=document.createElement('select');sel.setAttribute('aria-label',L('Лорбук','Lorebook'));options(sel,[],row.book,L('Загружаю список…','Loading books…'));el.append(sel);
     const entry=row.type==='entry'?document.createElement('select'):null;if(entry){entry.setAttribute('aria-label',L('Запись','Entry'));options(entry,[],row.entry,L('Выбери запись','Choose entry'));entry.onchange=()=>{row.entry=entry.value;store();};el.append(entry);}
-    sel.onchange=()=>{row.book=sel.value;row.entry='';store();if(entry)void entriesFor(row,entry);};
+    if(entry){
+      const plus=document.createElement('button');plus.type='button';plus.className='gp-ps-same-book';plus.textContent='+';plus.title=L('Добавить ещё запись из этого лорбука','Add another entry from this lorebook');plus.setAttribute('aria-label',plus.title);plus.disabled=busy||!row.book||rows.length>=12;
+      el.querySelector('.gp-ps-row-head').insertBefore(plus,el.querySelector('[data-remove]'));
+      plus.onclick=()=>{if(busy||!row.book||rows.length>=12||!live())return;rows.splice(index+1,0,normalizeProfileSources([{type:'entry',book:row.book}])[0]);store();draw();const next=list.children[index+1]?.querySelector('select[aria-label="'+L('Запись','Entry')+'"]');next?.focus();};
+      sel.addEventListener('change',()=>{plus.disabled=busy||!row.book||rows.length>=12;});
+    }
+    sel.onchange=()=>{row.book=sel.value;row.entry='';store();if(entry)void entriesFor(row,entry);const plus=el.querySelector('.gp-ps-same-book');if(plus)plus.disabled=busy||!row.book||rows.length>=12;};
     list.append(el);void populateBook(row,sel,entry);continue;
    }
    if(row.type==='custom'){const area=document.createElement('textarea');area.rows=3;area.maxLength=12000;area.placeholder=L('Факты о персонаже или мире…','Facts about the character or world…');area.value=row.text;area.oninput=()=>{row.text=area.value;};area.onchange=store;el.append(area);}

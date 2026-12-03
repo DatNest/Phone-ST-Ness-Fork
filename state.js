@@ -1,6 +1,7 @@
 import { readLocalStoryClock } from './story-clock-markers.js';
 import { effectiveMarkerProfile,usesSharedMarkers,changeMarkerScope,writeMarkerProfile } from './rp-marker-scope.js';
 import {cleanGroupNotes,uniqueMembers,membershipChange,groupEventText} from './group-sms-core.js';
+import {normalizeMemberColors,GROUP_REPLY_LIMIT} from './group-member-colors.js';
 import { defaultSmsMarkers,smsMarkerConfig,markedSmsSnapshot,buildMarkedSmsSnapshot,recentSmsPosts,compileSmsTemplate,mergeMarkedSmsEntries } from './rp-sms-markers.js';
 import { smsReactions } from './sms-reactions.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
@@ -19,7 +20,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.35';
+export const GP_VERSION = '2.60.0-ness.36';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -631,6 +632,14 @@ function ensureGroupRecord(groupKey){
     const m=getMeta();let g=m.groups.find(g=>'group:'+keyOf(g.name)===groupKey);
     if(!g){const thread=getThread(groupKey);if(!thread?.isGroup)return null;addGroup(thread.originalName,thread.members);g=m.groups.find(g=>'group:'+keyOf(g.name)===groupKey);}
     return g||null;
+}
+export function groupMemberColors(groupKey){
+    const group=getMeta().groups.find(g=>'group:'+keyOf(g.name)===groupKey);
+    return normalizeMemberColors(group?.memberColors);
+}
+export function saveGroupMemberColors(groupKey,colors){
+    const group=ensureGroupRecord(groupKey);if(!group)return false;
+    group.memberColors=normalizeMemberColors(colors);saveMeta();return true;
 }
 export function saveGroupNotes(groupKey,notes){
     const g=ensureGroupRecord(groupKey);if(!g)return false;
@@ -1430,7 +1439,7 @@ function scanChatUncached() {
                     tagText: tm[0],
                     eventId: `${i}:${tm.index}`,
                 };
-                if(typeof j.deliveryId==='string'&&/^sms[a-z0-9]{1,40}$/.test(j.deliveryId)&&Number.isInteger(j.deliveryOrder)&&j.deliveryOrder>=0&&j.deliveryOrder<5){entry.deliveryId=j.deliveryId;entry.deliveryOrder=j.deliveryOrder;}
+                if(typeof j.deliveryId==='string'&&/^sms[a-z0-9]{1,40}$/.test(j.deliveryId)&&Number.isInteger(j.deliveryOrder)&&j.deliveryOrder>=0&&j.deliveryOrder<GROUP_REPLY_LIMIT){entry.deliveryId=j.deliveryId;entry.deliveryOrder=j.deliveryOrder;}
                 // ММС от персонажа: описание фото → стеклянная заглушка в пузыре
                 if (j.photo) entry.photoDesc = String(j.photo).slice(0, 200);
                 // Голосовое: text = расшифровка, в пузыре рисуем дорожку
