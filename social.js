@@ -1,5 +1,6 @@
 import { rpToday } from './plans.js';
 import { profileSourcesPrompt } from './profile-source-core.js';
+import { subscriberKey,setSubscriberState,subscriberCount,subscriberFact } from './of-subscriber-core.js';
 import { parseBirthdayDate, birthdayEvidenceMatches, resolveBirthdayYear } from './birthday-dates.js';
 import { resolvePhoneImageAspect } from './image-aspect.js';
 import { isPhoneAppInstalled, phoneAppForThread } from './state.js';
@@ -56,6 +57,7 @@ export function getSocial() {
     if (!Array.isArray(s.igPosts)) s.igPosts = [];
     if (!Array.isArray(s.ofPosts)) s.ofPosts = [];
     if (typeof s.ofSubs !== 'number') s.ofSubs = 12 + Math.floor(Math.random() * 40);
+    if (!Array.isArray(s.ofNamedSubscribers)) s.ofNamedSubscribers=[];
     if (typeof s.ofEarned !== 'number') s.ofEarned = 0;
     if (typeof s.ofWallet !== 'number') s.ofWallet = 0; // прежний кошелёк: один раз переезжает в банк (migrateOfWallet)
     if (!Array.isArray(s.seenTags)) s.seenTags = [];
@@ -732,6 +734,25 @@ export function delIgComment(postId, commentId) {
 // ═══ OnlyFans: контент юзера, фанаты, чаевые ═══
 
 function ofMarker(id) { return `of:${id}`; }
+export function getOfNamedSubscribers(){return getSocial().ofNamedSubscribers;}
+export function getOfSubscriberCount(){const s=getSocial();return subscriberCount(s.ofSubs,s.ofNamedSubscribers);}
+export function ofSubscriberContext(){return isPhoneAppInstalled('of')?subscriberFact(getOfNamedSubscribers()):'';}
+export function ofSubscriberCandidates(){
+ const names=new Map(),add=name=>{if(name&&!isUserAuthor(name))names.set(subscriberKey(name),name);};
+ for(const name of plausibleCastAuthors(150))add(name);
+ try{for(const person of scanChat().contacts.values())add(person.name);}catch{}
+ for(const p of Object.values(getSocial().accountProfiles))if(p.kind==='cast'||p.kind==='contact')add(p.originalName||p.displayName);
+ return [...names.values()].sort((a,b)=>a.localeCompare(b));
+}
+export function setOfSubscriber(name,active=true){
+ const clean=String(name||'').trim();
+ if(!clean||clean.length>100||isUserAuthor(clean))throw Error('Укажи имя другого персонажа.');
+ const s=getSocial(),key=resolveAuthorKey(clean);
+ const existing=s.ofNamedSubscribers.find(x=>subscriberKey(x.name)===subscriberKey(clean)||(key!=='random'&&resolveAuthorKey(x.name)===key));
+ if(active&&!existing&&s.ofNamedSubscribers.length>=100)throw Error('Слишком много именных подписчиков (максимум 100).');
+ const changed=setSubscriberState(s.ofNamedSubscribers,existing?.name||clean,active);
+ if(changed)saveMeta();return changed;
+}
 
 // Пост без картинки и без описания кадра — обычная текстовая запись
 export function ofIsText(post) { return !post?.image && !post?.imgDesc; }
@@ -765,8 +786,8 @@ export function postOf({ image = null, imgDesc = '', caption = '', price = 0 }) 
     // прочитать ни одного поста. Приватность держится формулировкой строки,
     // а не тем, что модель о постах вообще не знает.
     logSocialToChat(
-        `${getUserName()} ${ofIsText(post) ? 'пишет' : 'выкладывает'} пост на своей закрытой странице по подписке (OnlyFans, подписчиков: ${s.ofSubs || 0}) — ${ofPostLine(post)}. `
-        + `Страница анонимная и платная: её содержимое видят только подписчики. Персонаж знает про неё ТОЛЬКО если в ролевой прямо сказано, что он подписан или как-то узнал; сам по себе никто об этом не догадывается и в разговоре не упоминает.`,
+        `${getUserName()} ${ofIsText(post) ? 'пишет' : 'выкладывает'} пост на своей закрытой странице по подписке (OnlyFans, подписчиков: ${getOfSubscriberCount()}) — ${ofPostLine(post)}. `
+        + `Страница анонимная и платная: её содержимое видят только подписчики. Персонаж знает про неё ТОЛЬКО если его доступ установлен сюжетом или настройками именных подписчиков; сам по себе никто об этом не догадывается и в разговоре не упоминает.`,
         { marker: ofMarker(post.id), priv: true },
     );
     return post;
@@ -847,13 +868,17 @@ export async function generateOfComments(post) {
     let knownNames = [];
     try { knownNames = [...scanChat().contacts.values()].map(c => c.name); } catch (e) { /* ignore */ }
 
-    const prompt = `${await taskHeader(`generate fan reactions under a post on ${getUserName()}'s OnlyFans-like page.`)}
-${getUserName()} posted on their PRIVATE paid subscription page (${s.ofSubs} subscribers). ${photoLine}
+    const named=getOfNamedSubscribers().filter(x=>x.active===true);
+    const namedKeys=new Set(named.map(x=>subscriberKey(x.name)));
+    const allowedIdentity=new Set(named.map(x=>resolveAuthorKey(x.name)).filter(x=>x!=='random'));
+    const prompt = `${await taskHeader(`generate fan reactions under a post on ${getUserName()}'s OnlyFans-like page.`,{contactNames:named.map(x=>x.name)})}
+${ofSubscriberContext()}
+${getUserName()} posted on their PRIVATE paid subscription page (${getOfSubscriberCount()} subscribers). ${photoLine}
 Caption: "${post.caption || '(none)'}"${post.price > 0 ? `\nPay-per-view price: ${fmtMoney(post.price)}` : ''}
 ${existing ? `Existing comments (do not repeat):\n${existing}\n` : ''}
-PRIVATE PAID PAGE: use invented subscribers. ${knownNames.length ? `Do not reuse known names for fan accounts: ${knownNames.join(', ')}. ` : ''}A known character may comment only if the story explicitly establishes their subscription/access; otherwise strangers only.
+PRIVATE PAID PAGE: mix invented subscribers with the explicitly named active subscribers when appropriate. ${knownNames.length ? `Do not reuse other known names for invented fan accounts: ${knownNames.filter(n=>!namedKeys.has(subscriberKey(n))&&!allowedIdentity.has(resolveAuthorKey(n))).join(', ')}. ` : ''}A known character may comment only if their subscription/access is explicitly established by the current author-set state or the story; do not force every subscriber to comment. Use the exact established name for a named subscriber and type "contact". For pay-per-view posts do not presume a named subscriber purchased the post.
 
-Generate 4-7 comments from their SUBSCRIBERS: invented fan accounts (simps, regulars, big tippers, shy lurkers who finally commented). Thirsty but human; vary tone.
+Generate 4-7 comments from their eligible SUBSCRIBERS: named or invented fan accounts (simps, regulars, big tippers, shy lurkers who finally commented). Thirsty but human; vary tone.
 Some commenters tip: add "tip": a realistic numeric amount in the selected phone currency to 1-3 comments.
 Max 200 chars each. NO emojis. Match the explicitness of the roleplay excerpt — do not sanitize, do not escalate beyond it.
 ${uiLangLine()}
@@ -888,17 +913,20 @@ ${wantDesc
         if (isUserAuthor(it.author) || isUserAuthor(it.handle)) continue;
         if (isBanned(it.author, it.handle)) continue;
         if (post.comments.length >= MAX_COMMENTS) break;
+        const resolved=resolveAuthorKey(it.author);
+        const namedRecord=getOfNamedSubscribers().find(x=>subscriberKey(x.name)===subscriberKey(it.author)||(resolved!=='random'&&resolveAuthorKey(x.name)===resolved));
+        if(namedRecord&&(!namedRecord.active||post.price>0))continue;
         const tip = Math.max(0, roundMoney(Math.min(1e12, Number(it.tip) || 0)));
         post.comments.push({
-            id: genId(), author: String(it.author),
-            ak: it.type === 'contact' ? resolveAuthorKey(it.author) : (narratorMode() && resolveAuthorKey(it.author).startsWith('cast:') ? resolveAuthorKey(it.author) : 'random'),
+            id: genId(), author: namedRecord?.name||String(it.author),
+            ak: namedRecord?(resolved==='random'?'cast:'+keyOf(namedRecord.name):resolved):it.type === 'contact' ? resolved : (narratorMode() && resolved.startsWith('cast:') ? resolved : 'random'),
             text: String(it.text).slice(0, 300), time: Date.now() - Math.floor(Math.random() * 600000),
             ...(tip > 0 ? { tip } : {}),
         });
         tipsTotal += tip;
         added++;
     }
-    post.likes = Math.max(post.likes || 0, Math.floor(Math.random() * 30) + post.comments.length * 2 + Math.floor(s.ofSubs / 4));
+    post.likes = Math.max(post.likes || 0, Math.floor(Math.random() * 30) + post.comments.length * 2 + Math.floor(getOfSubscriberCount() / 4));
     post.tips = roundMoney((post.tips || 0) + tipsTotal);
     // Деньги со страницы теперь падают сразу на банковский счёт: отдельного
     // «кошелька» больше нет, тратятся они как обычные деньги в банке.
@@ -4023,7 +4051,7 @@ export function getSocialActivitySummary() {
         // банковской строкой — отдельной «карты» больше нет
         const last = s.ofPosts.filter(x => x.ak === 'user')[0];
         return last
-            ? `- Their PRIVATE subscribers-only page (OnlyFans, ${s.ofSubs || 0} subscribers), latest post ${timeAgo(last.time)} ago: ${ofPostLine(last)}. A character knows this page exists ONLY if the story established that they subscribe or found out — nobody guesses it on their own.`
+            ? `- Their PRIVATE subscribers-only page (OnlyFans, ${getOfSubscriberCount()} subscribers), latest post ${timeAgo(last.time)} ago: ${ofPostLine(last)}. Only explicitly authorized subscribers have access; other characters may know the page exists only if established in the story.`
             : '';
     }
 
@@ -4067,7 +4095,7 @@ export function getSocialActivitySummary() {
     // OnlyFans: только последний пост, с пометкой приватности
     const lastOf = s.ofPosts.filter(p => p.ak === 'user')[0];
     if (lastOf) {
-        lines.push(`- Their PRIVATE subscribers-only page (OnlyFans, ${s.ofSubs || 0} subscribers), latest post ${timeAgo(lastOf.time)} ago: ${ofPostLine(lastOf)}. A character knows this page exists ONLY if the story established that they subscribe or found out — nobody guesses it on their own.`);
+        lines.push(`- Their PRIVATE subscribers-only page (OnlyFans, ${getOfSubscriberCount()} subscribers), latest post ${timeAgo(lastOf.time)} ago: ${ofPostLine(lastOf)}. Only explicitly authorized subscribers have access; other characters may know the page exists only if established in the story.`);
     }
 
     return lines.join('\n');

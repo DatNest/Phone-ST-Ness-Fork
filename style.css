@@ -5935,3 +5935,13 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone#gp-phone .gp-profile-surface .gp-profile-primary i{margin-right:5px}
 #gp-phone#gp-phone .gp-profile-surface input[type=file]{font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;color:var(--gp-profile-ink)!important;max-width:100%;margin:0}
 #gp-phone#gp-phone .gp-profile-surface input[type=file]::file-selector-button{border:1px solid var(--gp-profile-line);border-radius:8px;padding:8px;background:var(--gp-profile-field);color:var(--gp-profile-ink);font:inherit}
+
+#gp-phone #gp-of-subs{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;padding:0;min-width:0}
+#gp-phone .gp-of-subscriber-editor{display:grid;gap:14px;padding:14px 0 8px}
+#gp-phone .gp-of-subscriber-summary{display:grid;gap:5px;border:1px solid var(--gp-profile-line);border-radius:14px;padding:13px;background:var(--gp-profile-field)}
+#gp-phone .gp-of-subscriber-summary>b{font-size:23px}
+#gp-phone .gp-of-subscriber-editor small,#gp-phone .gp-of-subscriber-editor p{font-size:12px;line-height:1.45;color:var(--gp-profile-muted)}
+#gp-phone .gp-of-subscriber-editor form,#gp-phone .gp-of-subscriber-editor label{display:grid;gap:8px}
+#gp-phone .gp-of-subscriber-row{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--gp-profile-line)}
+#gp-phone .gp-of-subscriber-row>div:nth-child(2){flex:1;min-width:0;display:grid;gap:3px;overflow-wrap:anywhere;font-size:13px}
+#gp-phone .gp-of-subscriber-row button{flex:none;width:auto}

@@ -55,7 +55,7 @@ import {
     getTweets, getIgPosts, harvestSocialTags, postTweet, likeTweet, rtTweet, delTweet, addTweetReply, delTweetReply,
     postIg, likeIg, delIg, addIgComment, delIgComment,
     getOfPosts, postOf, likeOf, delOf, addOfComment, delOfComment, generateOfComments, getSocial,
-    migrateOfWallet, ofIsText,
+    migrateOfWallet, ofIsText, getOfSubscriberCount, getOfNamedSubscribers, ofSubscriberCandidates, setOfSubscriber,
     generateTweetFeed, generateTweetComments, generateAuthorReply, generateReplyToComment, generateIgFeed, generateIgComments, regenerateIgComment,
     regenerateTweet, regenerateIgPost, refreshFeed,
     compressImage, setContactAvatar, getContactAvatar, avatarForAuthor, setUserAvatar, getUserAvatar,
@@ -3930,6 +3930,29 @@ function bindOfCardActions(root) {
     bindIgCardActions(root);
 }
 
+function openOfSubscribers(screen){
+    const owner=getMeta(),L=(ru,en)=>lang()==='en'?en:ru;
+    const shade=openPhoneSheet(screen,L('Подписчики','Subscribers'),`<div class="gp-of-subscriber-editor">
+        <div class="gp-of-subscriber-summary"><b data-of-count></b><small>${L('Именные подписчики — уже установленная часть истории.','Named subscribers are established story facts.')}</small></div>
+        <div data-of-named></div>
+        <form data-of-add><label>${L('Персонаж из ролевой','Roleplay character')}<select data-of-pick aria-label="${L('Выбрать персонажа','Choose character')}"><option value="">${L('Выбрать из известных персонажей','Choose a known character')}</option>${ofSubscriberCandidates().map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>
+        <label>${L('Или вписать имя вручную','Or enter a name manually')}<input data-of-name maxlength="100" placeholder="${L('Имя персонажа','Character name')}"></label>
+        <button type="submit" class="gp-profile-primary"><i class="fa-solid fa-user-plus"></i> ${L('Добавить подписчика','Add subscriber')}</button></form>
+        <small>${L('Без нового платежа и знакомства в сюжете. Подписка не раскрывает личность автора страницы автоматически.','No new payment or introduction in the story. Subscription does not automatically reveal the creator’s identity.')}</small><small data-of-error role="status"></small>
+    </div>`,'of');
+    shade.classList.add('gp-social-profile-sheet');applyProfileTheme(shade.querySelector('.gp-web-sheet'));
+    const list=shade.querySelector('[data-of-named]'),error=shade.querySelector('[data-of-error]'),pick=shade.querySelector('[data-of-pick]'),name=shade.querySelector('[data-of-name]');
+    const refresh=()=>{
+        shade.querySelector('[data-of-count]').textContent=String(getOfSubscriberCount())+' '+L('всего','total');
+        const records=getOfNamedSubscribers();
+        list.innerHTML=records.length?records.map((p,i)=>`<div class="gp-of-subscriber-row">${avatarHtml(p.name,avatarForAuthor(resolveAuthorKey(p.name),p.name),'gp-avatar gp-avatar-xs')}<div><b>${esc(p.name)}</b><small>${p.active?L('Подписан','Subscribed'):L('Подписка завершена','Unsubscribed')}</small></div><button type="button" class="gp-profile-secondary" data-of-toggle="${i}">${p.active?L('Убрать','Remove'):L('Вернуть','Restore')}</button></div>`).join(''):`<p>${L('Пока нет именных подписчиков.','No named subscribers yet.')}</p>`;
+        list.querySelectorAll('[data-of-toggle]').forEach(button=>button.onclick=()=>{if(getMeta()!==owner)return;const p=records[Number(button.dataset.ofToggle)];if(p){setOfSubscriber(p.name,!p.active);updatePhoneInjection();refresh();}});
+    };
+    pick.onchange=()=>{if(pick.value)name.value=pick.value;};
+    shade.querySelector('[data-of-add]').onsubmit=event=>{event.preventDefault();if(getMeta()!==owner)return;try{const changed=setOfSubscriber(name.value,true);error.textContent=changed?'':L('Этот персонаж уже подписан.','Already subscribed.');name.value='';pick.value='';updatePhoneInjection();refresh();}catch(e){error.textContent=String(e.message||e);}};
+    shade.cleanup=()=>{if(getMeta()===owner){const count=screen.querySelector('#gp-of-subs b');if(count)count.textContent=String(getOfSubscriberCount());}};
+    refresh();
+}
 function renderOf(screen) {
     currentScreen = 'of';
     // Накопленное на прежней «карте» не должно пропасть при обновлении
@@ -3945,7 +3968,7 @@ function renderOf(screen) {
             <button class="gp-iconbtn" id="gp-of-new" title="Новый пост">${ic('fa-plus')}</button>
         </div>
         <div class="gp-of-stats">
-            <div class="gp-of-stat"><b>${s.ofSubs}</b><span>подписчиков</span></div>
+            <button type="button" class="gp-of-stat gp-of-stat-btn" id="gp-of-subs" title="Управление подписчиками"><b>${getOfSubscriberCount()}</b><span>подписчиков ${ic('fa-chevron-right')}</span></button>
             <div class="gp-of-stat"><b>${esc(fmtMoney(s.ofEarned))}</b><span>заработано</span></div>
             <div class="gp-of-stat gp-of-stat-btn" id="gp-of-bank" title="Открыть банк"><b>${esc(fmtMoney(getBank().balance))}</b><span>на счету →</span></div>
         </div>
@@ -3960,6 +3983,7 @@ function renderOf(screen) {
     // Деньги со страницы падают прямо на счёт, отдельного кошелька нет —
     // плитка ведёт в банк, где их и видно вместе с остальными
     screen.querySelector('#gp-of-bank')?.addEventListener('click', () => goto('bank'));
+    screen.querySelector('#gp-of-subs')?.addEventListener('click',()=>openOfSubscribers(screen));
     bindOfCardActions(screen);
 }
 
