@@ -101,7 +101,7 @@ async function _generateCategory(catId, onStatus) {
     onStatus?.('Загружаю каталог...');
     const currency = getBank().currency;
     const arr = await generateShopContent(cat.name, cat.hint, currency);
-    if(getMeta()!==owner)throw new Error('Чат изменился');
+    if(getMeta()!==owner||getBank().currency!==currency)throw new Error('Чат или валюта изменились');
     if (!Array.isArray(arr) || arr.length === 0) throw new Error('Каталог не сгенерировался — попробуй ещё раз');
     const stores = arr.map(st => ({
         id: genId(),

@@ -2,7 +2,7 @@
 // Numeric outcomes are deterministic and never delegated to the model.
 
 import { getMeta, saveMeta, extractTemporalContext } from './state.js';
-import { addTransaction } from './bank.js';
+import { addTransaction, roundMoney } from './bank.js';
 
 const PLATFORM = {
     twitter: { reach: 0.85, growth: 1.25, base: [60, 20, 20] },
@@ -106,7 +106,7 @@ export function replaceAdOffers(generated) {
         const riskMul = risk === 'controversial' ? 2.1 : risk === 'mixed' ? 1.4 : 1;
         const suggested = Number(raw?.payment);
         const baseline = (220 + Math.sqrt(Math.max(1, followers)) * 45) * riskMul;
-        const payment = Math.max(250, Math.round((Number.isFinite(suggested) ? suggested : baseline) / 50) * 50);
+        const payment = Math.max(0, roundMoney(Number.isFinite(suggested) && suggested>0 ? suggested : baseline));
         const brand = String(raw?.brand || `Бренд ${index + 1}`).slice(0, 80);
         return {
             id: id('ad'), brand,
@@ -161,7 +161,7 @@ function settleAdvertisement(root, post) {
     const perf = post.performance;
     const penalty = ad.risk === 'controversial' && perf.negative >= 35 ? 0.8 : 1;
     const bonus = perf.positive >= 65 ? 1.15 : 1;
-    const paid = Math.max(1, Math.round(ad.payment * penalty * bonus));
+    const paid = Math.max(0, roundMoney(ad.payment * penalty * bonus));
     addTransaction({ amount: paid, label: `Реклама ${ad.brand}`, category: 'реклама', silent: true });
     ad.state = 'paid'; ad.paid = paid; ad.finishedAt = Date.now();
     post.performance.adPayment = paid;

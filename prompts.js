@@ -4,7 +4,7 @@ import { setExtensionPrompt, extension_prompt_types, extension_prompt_roles } fr
 import { getSettings, getMeta, scanChat, getBlockedSmsKeys, keyOf, EXT_NAME, getRoleplaySmsOptions, contactIdentityPrompt } from './state.js';
 import { hasMixedRoleplaySms, roleplaySmsDirective } from './roleplay-sms.js';
 import { getSocialActivitySummary } from './social.js';
-import { getBankSummaryLine, bankInjectRule } from './bank.js';
+import { getBankSummaryLine, bankInjectRule, phoneCurrencyPrompt } from './bank.js';
 import { notesInjectBlock } from './notes.js';
 import { channelInjectLine, anonInjectLine } from './channels.js';
 import { plansInjectLine, plansInjectRule } from './plans.js';
@@ -52,7 +52,7 @@ function buildPrompt() {
         const parts = ['<phone_directive>',
             'PHONE QUIET MODE: incoming phone activity is disabled. No incoming SMS, calls, Direct, social posts, reactions, channel posts or other phone notifications; do not narrate their arrival or output their event tags. Do not queue them for later. Only installed tracking apps may record established story events.'];
         if (phoneTurnState() === 'now') parts.push('The latest user phone message is an app action. Return <!--tel:silent--> and tags for installed tracking apps only, with no visible prose or invented user actions.');
-        for (const producer of [bankInjectRule, getBankSummaryLine, plansInjectRule, plansInjectLine]) {
+        for (const producer of [phoneCurrencyPrompt, bankInjectRule, getBankSummaryLine, plansInjectRule, plansInjectLine]) {
             try { const text = producer(); if (text) parts.push(text); } catch (_error) { /* Optional state. */ }
         }
         if (getSettings().timeTag !== false) parts.push('CLOCK: last line <!--tel:time:HH:MM DD.MM.YYYY--> using story time.');
@@ -127,6 +127,7 @@ function buildPrompt() {
             `- (${item.urgency}; visibility: ${item.visibility}) ${item.summary}${item.actors?.length ? ' Actors: ' + item.actors.join(', ') + '.' : ''}`
         ).join('\n') + '\nIntroduce these established consequences once when timing, location and knowledge allow. Do not force user actions, replay phone exchanges or reveal private information.' : '';
     });
+    add(phoneCurrencyPrompt);
     add(() => {
         const rule = bankInjectRule();
         return rule ? [rule, getBankSummaryLine()].filter(Boolean).join('\n') : '';

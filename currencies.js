@@ -13,8 +13,10 @@ export function normalizeCurrency(value) {
 }
 
 let catalog;
-export function getCurrencies() {
-    if (catalog) return catalog;
+let customSource=()=>[];
+export function setCustomCurrencySource(source){customSource=source;}
+export function getCurrencies(custom=customSource()) {
+    if (catalog) return [...custom,...catalog];
     let names;
     try { names = new Intl.DisplayNames(['ru'], { type:'currency' }); } catch { /* English fallback below. */ }
     catalog = ISO_CURRENCIES.map(([code, minor, englishName]) => {
@@ -23,25 +25,43 @@ export function getCurrencies() {
         const name = RU_NAMES[code] || (localized && localized !== code ? localized : englishName);
         return { code, minor, name:name.charAt(0).toUpperCase() + name.slice(1), englishName, symbol:SYMBOLS[code] || code, special:SPECIAL_CODES.has(code) };
     }).sort((a,b) => Number(a.special) - Number(b.special) || a.name.localeCompare(b.name, 'ru'));
-    return catalog;
+    return [...custom,...catalog];
 }
 
-export function currencyInfo(value) {
+export function currencyInfo(value,custom=customSource()) {
     const code = normalizeCurrency(value);
-    return getCurrencies().find(item => item.code === code) || { code, name:code, symbol:code, minor:0, special:false };
+    return getCurrencies(custom).find(item => item.code === code) || { code, name:code, symbol:code, minor:0, special:false };
 }
 
 export function currencyStep(value) {
     return 10 ** -(currencyInfo(value).minor ?? 2);
 }
 
-export function roundCurrency(value, currency) {
+export function roundCurrency(value, currency, custom=customSource()) {
     const amount = Number(value);
     if (!Number.isFinite(amount)) return 0;
-    const scale = 10 ** (currencyInfo(currency).minor ?? 2);
+    const scale = 10 ** (currencyInfo(currency,custom).minor ?? 2);
     return Math.round((amount + Math.sign(amount) * Number.EPSILON) * scale) / scale;
 }
 
+export function customCurrencyDefinition(raw) {
+    const clean=(v,max)=>String(v??'').trim().replace(/[\u0000-\u001f<>]/g,'').slice(0,max);
+    const code=normalizeCurrency(raw.code),name=clean(raw.name,64),symbol=clean(raw.symbol,12);
+    const forms=[raw.one,raw.few,raw.many].map(v=>clean(v,64));
+    const rate=Number(raw.rate),minor=Number(raw.minor);
+    if(!/^X-[a-z0-9]{1,10}$/i.test(code)||!name||!symbol||!forms.every(Boolean)||!['RUB','USD'].includes(raw.reference)||!Number.isFinite(rate)||rate<=0||![0,2].includes(minor))throw new RangeError('Invalid custom currency');
+    return {code,name,symbol,minor,englishName:name,custom:true,special:false,forms,reference:raw.reference,rate};
+}
+export function currencyConversionFactor(from,to){
+    if(from.code===to.code)return 1;
+    if(from.custom&&from.reference===to.code)return from.rate;
+    if(to.custom&&to.reference===from.code)return 1/to.rate;
+    if(from.custom&&to.custom&&from.reference===to.reference)return from.rate/to.rate;
+    return null;
+}
+export function currencyDescription(info){
+    return info.custom?`${info.name} (${info.symbol}; ID ${info.code}; forms: ${info.forms.join(' / ')}; 1 unit ≈ ${info.rate} ${info.reference})`:`${info.name} (${info.code}, ${info.symbol})`;
+}
 const formatters = new Map();
 export function formatCurrency(value, currency) {
     const info = currencyInfo(currency), amount = roundCurrency(value, info.code);

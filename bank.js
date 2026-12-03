@@ -2,8 +2,11 @@ import { isPhoneAppInstalled } from './state.js';
 import { parsePhoneJson } from './phone-text.js';
 
 import { getMeta, saveMeta, getRpDateTime, stripThink, getPhoneAppText as getPhoneMessageText } from './state.js';
-import { normalizeCurrency, currencyInfo, roundCurrency, formatCurrency, currencyStep } from './currencies.js';
+import { normalizeCurrency, currencyInfo, roundCurrency, formatCurrency, currencyStep, setCustomCurrencySource, customCurrencyDefinition, currencyDescription } from './currencies.js';
 import { bankEvent, paymentPayer, smsPaymentPayer } from './bank-protocol.js';
+
+import { phoneMonetaryFields } from './phone-currency-fields.js';
+setCustomCurrencySource(()=>Array.isArray(getMeta().customCurrencies)?getMeta().customCurrencies:[]);
 
 function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
@@ -60,19 +63,22 @@ export function setCurrency(sym) {
 
 // Курс задаёт пользователь для своего мира; отсутствие курса сохраняет числа.
 // Сначала готовим весь пересчёт, чтобы ошибка не оставила половину банка в старой валюте.
-export function convertCurrency(newSymRaw, { factor = null } = {}) {
-    const b = getBank();
-    const from = normalizeCurrency(b.currency);
-    const to = normalizeCurrency(newSymRaw);
-    if (from === to) { b.currency = to; saveMeta(); return { converted: false, from, to }; }
-    if (factor === null) { b.currency = to; markCurrencyHistory(b); saveMeta(); return { converted: false, from, to }; }
+export function convertCurrency(newSymRaw, { factor = null, custom = null } = {}) {
+    const root=getMeta(), b=getBank();
+    const from=normalizeCurrency(b.currency), definition=custom?customCurrencyDefinition(custom):null;
+    const to=definition?.code||normalizeCurrency(newSymRaw);
+    const defs=Array.isArray(root.customCurrencies)?root.customCurrencies:[];
+    const next=definition?[...defs.filter(x=>x.code!==to),definition]:defs;
+    const applyDefinition=()=>{if(definition)root.customCurrencies=next;};
+    if (from === to) { applyDefinition(); b.currency = to; saveMeta(); return { converted: false, from, to }; }
+    if (factor === null) { applyDefinition(); b.currency = to; markCurrencyHistory(b); saveMeta(); return { converted: false, from, to }; }
     if (!Number.isFinite(factor) || factor <= 0) throw new RangeError('Invalid currency factor');
     const updates = [];
-    const scale = 10 ** (currencyInfo(to).minor ?? 2);
+    const scale = 10 ** (currencyInfo(to,next).minor ?? 2);
     function prepare(object, key) {
         const value = (Number(object[key]) || 0) * factor;
         if (!Number.isFinite(value) || Math.abs(value) * scale > Number.MAX_SAFE_INTEGER) throw new RangeError('Currency amount overflow');
-        updates.push([object, key, roundCurrency(value, to)]);
+        updates.push([object, key, roundCurrency(value, to,next)]);
     }
     prepare(b, 'balance');
     if (Number.isFinite(b.openingBalance)) prepare(b, 'openingBalance');
@@ -96,7 +102,9 @@ export function convertCurrency(newSymRaw, { factor = null } = {}) {
         }
         for (const order of (shop.orders || [])) prepare(order, 'price');
     }
+    for(const [object,key] of phoneMonetaryFields(root))prepare(object,key);
     for (const [object, key, value] of updates) object[key] = value;
+    applyDefinition();
     b.currency = to;
     markCurrencyHistory(b);
     saveMeta();
@@ -104,6 +112,7 @@ export function convertCurrency(newSymRaw, { factor = null } = {}) {
 }
 
 // ── Форматирование денег ──
+export function phoneCurrencyPrompt(){return 'PHONE ECONOMY: All app prices, payments, fees and donations use '+currencyDescription(currencyInfo(getBank().currency))+'. Use realistic purchasing power independent of output language. Monetary JSON values are numeric in this currency.';}
 export function roundMoney(n) { return roundCurrency(n, getBank().currency); }
 export function fmtMoney(n) {
     return formatCurrency(n, getBank().currency);
@@ -419,7 +428,7 @@ export function getBankSummaryLine() {
 export function bankInjectRule() {
     if (!bankActive()) return '';
     const debts = getBank().loans.some(loan => !loan.paidOff && loan.remaining > 0);
-    return `[BANK] Currency: ${normalizeCurrency(getBank().currency)}; numbers without thousands separators. Only completed NEW operations, once each; never promises or app-recorded payments. Money actually received by {{user}}: <!--tel:bank:{"amount":500,"label":"transfer"}-->. Purchases: <!--tel:bank:{"action":"purchase","amount":500,"payer":"user","label":"coffee"}-->. payer="user" ONLY for {{user}}’s own money; if another character pays the seller directly, payer is their canonical name and {{user}}’s account stays unchanged. Do not also emit a debit or credit for that gift, and do not deduct it from {{user}}’s money tracker. A bank SMS and its tag describe ONE operation.${debts ? ' Direct debt payment: <!--tel:bank:{"action":"loan_payment","loanId":"exact active debt id","mode":"full","payer":"CharacterName"}-->. full closes that debt; early + positive amount reduces principal; installment pays its scheduled monthly amount. Use payer="user" only if the owner pays. Another character paying the lender directly changes debt, NOT the owner’s balance: no extra bank balance tag. Use only the listed debt id; knowledge of these private details must come from the story.' : ''}`;
+    return `[BANK] Currency: ${currencyDescription(currencyInfo(getBank().currency))}; numbers without thousands separators. Only completed NEW operations, once each; never promises or app-recorded payments. Money actually received by {{user}}: <!--tel:bank:{"amount":500,"label":"transfer"}-->. Purchases: <!--tel:bank:{"action":"purchase","amount":500,"payer":"user","label":"coffee"}-->. payer="user" ONLY for {{user}}’s own money; if another character pays the seller directly, payer is their canonical name and {{user}}’s account stays unchanged. Do not also emit a debit or credit for that gift, and do not deduct it from {{user}}’s money tracker. A bank SMS and its tag describe ONE operation.${debts ? ' Direct debt payment: <!--tel:bank:{"action":"loan_payment","loanId":"exact active debt id","mode":"full","payer":"CharacterName"}-->. full closes that debt; early + positive amount reduces principal; installment pays its scheduled monthly amount. Use payer="user" only if the owner pays. Another character paying the lender directly changes debt, NOT the owner’s balance: no extra bank balance tag. Use only the listed debt id; knowledge of these private details must come from the story.' : ''}`;
 }
 
 // Calls and Direct use JSON responses rather than hidden chat tags. Only the
@@ -427,7 +436,7 @@ export function bankInjectRule() {
 export function privateBankPrompt(actor) {
     if (!bankActive()) return '';
     const b = getBank(), debts = b.loans.filter(loan => !loan.paidOff && loan.remaining > 0);
-    return `PAYMENTS: Optional JSON field "bank":[], only for NEW payments actually completed by ${JSON.stringify(actor)} in this reply using their own money. Promises/willingness are not completed payments. Empty/absent if none; never replay a prior payment or an app-recorded order. Direct purchase for the user: {"action":"purchase","amount":500,"label":"coffee"}; transfer received on the user's card: {"amount":500,"label":"transfer"}. The speaker's direct purchases do NOT reduce the user's money or create a transfer. Currency ${normalizeCurrency(b.currency)}, numeric amounts without separators.${debts.length ? ' Direct lender payment: {"action":"loan_payment","loanId":"exact id","mode":"full"}; full closes, early plus amount reduces principal, installment pays the monthly amount. Private app debt state (NOT automatic character knowledge): ' + JSON.stringify(debts.map(loan => ({id:loan.id,name:loan.name,kind:loan.kind,remaining:loan.remaining}))) + '. Only act on debt the speaker knows about from the conversation/story.' : ''}`;
+    return `PAYMENTS: Optional JSON field "bank":[], only for NEW payments actually completed by ${JSON.stringify(actor)} in this reply using their own money. Promises/willingness are not completed payments. Empty/absent if none; never replay a prior payment or an app-recorded order. Direct purchase for the user: {"action":"purchase","amount":500,"label":"coffee"}; transfer received on the user's card: {"amount":500,"label":"transfer"}. The speaker's direct purchases do NOT reduce the user's money or create a transfer. Currency ${currencyDescription(currencyInfo(b.currency))}, numeric amounts without separators.${debts.length ? ' Direct lender payment: {"action":"loan_payment","loanId":"exact id","mode":"full"}; full closes, early plus amount reduces principal, installment pays the monthly amount. Private app debt state (NOT automatic character knowledge): ' + JSON.stringify(debts.map(loan => ({id:loan.id,name:loan.name,kind:loan.kind,remaining:loan.remaining}))) + '. Only act on debt the speaker knows about from the conversation/story.' : ''}`;
 }
 
 export function applyPrivateBankEvents(values, source, actor) {
@@ -469,7 +478,7 @@ const AMOUNT_NUMBER = "\\d+(?:[ \\u00a0\\u202f,.'’]\\d{3})*(?:[.,]\\d{1,4})?";
 function bankAmountRegex() {
     const info = currencyInfo(getBank().currency);
     const aliases = { RUB:['₽','руб','рублей','рубля','rubles','ruble'], USD:['$','dollars','dollar'], EUR:['€','евро','euros','euro'], GBP:['£','pounds','pound'], JPY:['¥','￥','иен','иены','иена','yen'], CNY:['¥','元','юаней','юаня','юань','yuan','renminbi'], KRW:['₩','вон','воны','вона','won'], KPW:['₩','вон','воны','вона','won'] };
-    const tokens = [...new Set([info.code, info.symbol, ...(aliases[info.code] || [])])].sort((a,b) => b.length-a.length).map(reEscape).join('|');
+    const tokens = [...new Set([info.code, info.symbol, ...(info.forms || []), ...(aliases[info.code] || [])])].sort((a,b) => b.length-a.length).map(reEscape).join('|');
     return new RegExp(`(${AMOUNT_NUMBER})\\s*(?:${tokens})(?![a-zа-яё])|(?:${tokens})\\s*(${AMOUNT_NUMBER})`, 'i');
 }
 

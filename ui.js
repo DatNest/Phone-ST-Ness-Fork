@@ -12,6 +12,7 @@ import { getCalls, endPhoneCall } from './calls.js';
 import { clearPhoneNotifications } from './phone-notifications.js';
 import { parsePhoneJson, normalizePhoneSpaces, normalizePhoneTextNodes } from './phone-text.js';
 import { renderPhoneSettings, parkPhoneSettings } from './phone-settings.js';
+import { currencyInfo, currencyStep } from './currencies.js';
 import { applyLockAppearance, clearLockAppearance, editLockAppearance } from './lock-appearance.js';
 import { openPhoneContactEditor } from './contact-editor.js';
 import { openGroupComposer } from './group-composer.js';
@@ -46,7 +47,7 @@ import {
 import { phoneMessageSources, replacePhoneMessageTag } from './message-sources.js';
 import { roleplaySmsKey } from './roleplay-sms.js';
 import { updatePhoneInjection } from './prompts.js';
-import { getBank, fmtMoney, addTransaction, getBankReminders, bankBadgeCount, harvestBankTags } from './bank.js';
+import { getBank, fmtMoney, roundMoney, addTransaction, getBankReminders, bankBadgeCount, harvestBankTags } from './bank.js';
 import { getShop, catById, getCategory, generateCategory, buyItem, findShopItem, getOrders, deleteOrder, advanceOrders, orderLeft, fmtEta, findOrder, ensureCourier, orderChat, courierUnread, markCourierRead, writeToCourier, courierArrived } from './shop.js';
 import {
     getTweets, getIgPosts, harvestSocialTags, postTweet, likeTweet, rtTweet, delTweet, addTweetReply, delTweetReply,
@@ -944,7 +945,7 @@ export function render() {
     else if (currentScreen === 'mystream') renderMyStream(screen);
     else if (currentScreen === 'notes') renderNotes(screen);
     else if (currentScreen === 'calendar') renderPlans(screen);
-    else if (currentScreen === 'settings') renderPhoneSettings(screen,{home:()=>goto('home'),appstore:()=>goto('appstore'),appearance:()=>goto('appearance'),lock:()=>editLockAppearance(screen,{render,toast}),chats:()=>editThreadAppearance(screen,null,{render,toast},{scope:'all'})});
+    else if (currentScreen === 'settings') renderPhoneSettings(screen,{render,updateInjection:updatePhoneInjection,home:()=>goto('home'),appstore:()=>goto('appstore'),appearance:()=>goto('appearance'),lock:()=>editLockAppearance(screen,{render,toast}),chats:()=>editThreadAppearance(screen,null,{render,toast},{scope:'all'})});
     else if (currentScreen === 'appearance') renderAppearance(screen);
     else renderHome(screen);
     // Возвращаем набранный текст: перерисовка (генерация картинки, публикация,
@@ -3882,7 +3883,7 @@ function ofCard(p, { clickable = true } = {}) {
         <div class="gp-ig-head">
             ${socialAccountButton(p,'gp-avatar gp-avatar-xs')}
             <span class="gp-ig-name">${esc(profileDisplayName(p))}</span>
-            <span class="gp-of-badge">${ic('fa-lock')}${p.price > 0 ? ` $${p.price}` : ' подписка'}</span>
+            <span class="gp-of-badge">${ic('fa-lock')}${p.price > 0 ? ` ${esc(fmtMoney(p.price))}` : ' подписка'}</span>
             <span class="gp-tw-time">· ${esc(timeAgo(p.time,p.rpAt))}</span>
             <button class="gp-tw-del" data-del-of="${esc(p.id)}" title="Удалить">${ic('fa-xmark')}</button>
         </div>
@@ -3892,7 +3893,7 @@ function ofCard(p, { clickable = true } = {}) {
         <div class="gp-ig-actions">
             <button class="gp-tw-act${p.liked ? ' gp-tw-on' : ''}" data-like-of="${esc(p.id)}">${ic('fa-heart')}<span>${p.likes || ''}</span></button>
             <button class="gp-tw-act" data-open-of2="${esc(p.id)}">${ic('fa-comment')}<span>${p.comments?.length || ''}</span></button>
-            ${p.tips > 0 ? `<span class="gp-of-tips">${ic('fa-sack-dollar')} $${p.tips}</span>` : ''}
+            ${p.tips > 0 ? `<span class="gp-of-tips">${ic('fa-sack-dollar')} ${esc(fmtMoney(p.tips))}</span>` : ''}
         </div>
         ${p.caption && !ofIsText(p) ? `<div class="gp-ig-caption"><b>${esc(p.author)}</b> ${esc(p.caption)}</div>` : ''}
     </div>`;
@@ -3931,7 +3932,7 @@ function renderOf(screen) {
         </div>
         <div class="gp-of-stats">
             <div class="gp-of-stat"><b>${s.ofSubs}</b><span>подписчиков</span></div>
-            <div class="gp-of-stat"><b>$${s.ofEarned}</b><span>заработано</span></div>
+            <div class="gp-of-stat"><b>${esc(fmtMoney(s.ofEarned))}</b><span>заработано</span></div>
             <div class="gp-of-stat gp-of-stat-btn" id="gp-of-bank" title="Открыть банк"><b>${esc(fmtMoney(getBank().balance))}</b><span>на счету →</span></div>
         </div>
         <div class="gp-feed" id="gp-of-feed">
@@ -3971,7 +3972,7 @@ function renderOfView(screen) {
                         <div class="gp-reply-body">
                             <div class="gp-tw-meta">
                                 <span class="gp-tw-name">${esc(profileDisplayName(c))}</span>
-                                ${c.tip ? `<span class="gp-of-tip-badge">${ic('fa-sack-dollar')} $${c.tip}</span>` : ''}
+                                ${c.tip ? `<span class="gp-of-tip-badge">${ic('fa-sack-dollar')} ${esc(fmtMoney(c.tip))}</span>` : ''}
                                 <span class="gp-tw-time">· ${esc(timeAgo(c.time,c.rpAt))}</span>
                                 <button class="gp-reply-del" data-del-ofcomment="${esc(c.id)}" title="Удалить">${ic('fa-xmark')}</button>
                             </div>
@@ -4053,8 +4054,8 @@ function renderOfNew(screen) {
                 <textarea id="gp-of-caption" rows="3" maxlength="400" placeholder="Подпись к фото — или просто запись без фото"></textarea>
             </label>
             <label class="gp-field">
-                <span>Цена PPV, $ <i style="opacity:0.5;text-transform:none;letter-spacing:0">(0 = по подписке)</i></span>
-                <input type="number" id="gp-of-price" min="0" max="500" value="0">
+                <span>Цена PPV · ${esc(currencyInfo(getBank().currency).symbol)} <i style="opacity:0.5;text-transform:none;letter-spacing:0">(0 = по подписке)</i></span>
+                <input type="number" id="gp-of-price" min="0" step="${currencyStep(getBank().currency)}" value="0">
             </label>
             <button class="gp-primary gp-of-primary" id="gp-of-publish">${ic('fa-check')} Опубликовать</button>
             <div class="gp-add-hint">Без фото выйдет текстовая запись. Пост приватный: персонажи в ролевой узнают о нём, только если по сюжету тайно подписаны.</div>
@@ -4079,7 +4080,7 @@ function renderOfNew(screen) {
     screen.querySelector('#gp-of-publish')?.addEventListener('click', async () => {
         const desc = screen.querySelector('#gp-of-desc')?.value.trim() || '';
         const caption = screen.querySelector('#gp-of-caption')?.value.trim() || '';
-        const price = parseInt(screen.querySelector('#gp-of-price')?.value) || 0;
+        const price = Math.max(0,roundMoney(screen.querySelector('#gp-of-price')?.value));
         // Пост без фото — обычная текстовая запись, так что хватает и текста
         if (!_ofDraftImage && !desc && !caption) {
             toast('Нужно фото или текст', 'fa-circle-exclamation');

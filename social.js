@@ -20,7 +20,7 @@ import { getPhoneActivityText, phoneActivityAllowed, getThread } from './state.j
 import { messageForward } from './message-forward.js';
 import { publicRoleplayMessage, privateThreadTurns } from './private-context.js';
 import { lang } from './i18n.js';
-import { getBank, addTransaction, privateBankPrompt } from './bank.js';
+import { getBank, addTransaction, privateBankPrompt, fmtMoney, roundMoney, phoneCurrencyPrompt } from './bank.js';
 import { logReq, logOk, logFail } from './debug-log.js';
 import { addIgActivity } from './instagram-state.js';
 import { narratorMode, narratorGuidance, roleplayCast } from './narrator-context.js';
@@ -738,12 +738,12 @@ export function ofIsText(post) { return !post?.image && !post?.imgDesc; }
 function ofPostLine(post) {
     if (ofIsText(post)) {
         const t = String(post.caption || '').trim();
-        return `${t ? `текстовая запись: «${t.slice(0, 220)}»` : 'пустая запись'}${post.price ? `, доступ за $${post.price}` : ''}`;
+        return `${t ? `текстовая запись: «${t.slice(0, 220)}»` : 'пустая запись'}${post.price ? `, доступ за ${fmtMoney(post.price)}` : ''}`;
     }
     const parts = [];
     if (post.imgDesc) parts.push(`на фото: ${String(post.imgDesc).slice(0, 160)}`);
     if (post.caption) parts.push(`подпись: «${String(post.caption).slice(0, 200)}»`);
-    if (post.price) parts.push(`доступ за $${post.price}`);
+    if (post.price) parts.push(`доступ за ${fmtMoney(post.price)}`);
     return parts.join(', ') || 'фото без подписи';
 }
 
@@ -752,7 +752,7 @@ export function postOf({ image = null, imgDesc = '', caption = '', price = 0 }) 
     const post = {
         id: genId(), author: getUserName(), ak: 'user', kind: 'of',
         image, imgDesc: String(imgDesc).slice(0, 200), caption: String(caption).slice(0, 400),
-        price: Math.max(0, parseInt(price) || 0),
+        price: Math.max(0, roundMoney(price)),
         time: Date.now(), likes: 0, liked: false, tips: 0, comments: [],
     };
     s.ofPosts.unshift(post);
@@ -793,7 +793,7 @@ export function addOfComment(postId, text, author = null, ak = 'user', tip = 0) 
         id: genId(), author: author || getUserName(), ak,
         text: String(text).slice(0, 300), time: Date.now(),
     };
-    if (tip > 0) c.tip = tip;
+    if (tip > 0) c.tip = roundMoney(tip);
     p.comments.push(c);
     if (p.comments.length > MAX_COMMENTS) p.comments = p.comments.slice(-MAX_COMMENTS);
     saveMeta();
@@ -809,7 +809,7 @@ export function migrateOfWallet() {
     const s = getSocial();
     if (s.ofWalletMoved) return 0;
     s.ofWalletMoved = true;
-    const amount = Math.max(0, parseInt(s.ofWallet) || 0);
+    const amount = Math.max(0, roundMoney(s.ofWallet));
     s.ofWallet = 0;
     if (amount > 0) {
         try {
@@ -830,7 +830,7 @@ export function delOfComment(postId, commentId) {
 // Реакции фанатов: комменты + чаевые + прирост подписчиков
 export async function generateOfComments(post) {
     requirePhoneApp('of');
-    const s = getSocial();
+    const s = getSocial(), owner=getMeta(), currency=getBank().currency;
     const separatePhoto = await prepareSeparatePhoto(post);
     const willAttach = !separatePhoto && !!post.image && (getSettings().visionInComments || !post.imgDesc);
     const wantDesc = willAttach && !post.imgDesc;
@@ -847,12 +847,12 @@ export async function generateOfComments(post) {
 
     const prompt = `${await taskHeader(`generate fan reactions under a post on ${getUserName()}'s OnlyFans-like page.`)}
 ${getUserName()} posted on their PRIVATE paid subscription page (${s.ofSubs} subscribers). ${photoLine}
-Caption: "${post.caption || '(none)'}"${post.price > 0 ? `\nPay-per-view price: $${post.price}` : ''}
+Caption: "${post.caption || '(none)'}"${post.price > 0 ? `\nPay-per-view price: ${fmtMoney(post.price)}` : ''}
 ${existing ? `Existing comments (do not repeat):\n${existing}\n` : ''}
 PRIVATE PAID PAGE: use invented subscribers. ${knownNames.length ? `Do not reuse known names for fan accounts: ${knownNames.join(', ')}. ` : ''}A known character may comment only if the story explicitly establishes their subscription/access; otherwise strangers only.
 
 Generate 4-7 comments from their SUBSCRIBERS: invented fan accounts (simps, regulars, big tippers, shy lurkers who finally commented). Thirsty but human; vary tone.
-Some commenters tip: add "tip": dollar amount (5-200) to 1-3 comments.
+Some commenters tip: add "tip": a realistic numeric amount in the selected phone currency to 1-3 comments.
 Max 200 chars each. NO emojis. Match the explicitness of the roleplay excerpt — do not sanitize, do not escalate beyond it.
 ${uiLangLine()}
 ${JSON_RULES}
@@ -865,6 +865,7 @@ ${wantDesc
         image: willAttach ? post.image : null,
         prefill: wantDesc ? '{"photo_description":"' : '[{"author":"',
     });
+    if(getMeta()!==owner || getBank().currency!==currency)return 0;
     let parsed;
     if (wantDesc) {
         const obj = parseJsonObject(rawOf);
@@ -885,7 +886,7 @@ ${wantDesc
         if (isUserAuthor(it.author) || isUserAuthor(it.handle)) continue;
         if (isBanned(it.author, it.handle)) continue;
         if (post.comments.length >= MAX_COMMENTS) break;
-        const tip = Math.max(0, Math.min(500, parseInt(it.tip) || 0));
+        const tip = Math.max(0, roundMoney(Math.min(1e12, Number(it.tip) || 0)));
         post.comments.push({
             id: genId(), author: String(it.author),
             ak: it.type === 'contact' ? resolveAuthorKey(it.author) : (narratorMode() && resolveAuthorKey(it.author).startsWith('cast:') ? resolveAuthorKey(it.author) : 'random'),
@@ -896,13 +897,13 @@ ${wantDesc
         added++;
     }
     post.likes = Math.max(post.likes || 0, Math.floor(Math.random() * 30) + post.comments.length * 2 + Math.floor(s.ofSubs / 4));
-    post.tips = (post.tips || 0) + tipsTotal;
+    post.tips = roundMoney((post.tips || 0) + tipsTotal);
     // Деньги со страницы теперь падают сразу на банковский счёт: отдельного
     // «кошелька» больше нет, тратятся они как обычные деньги в банке.
     // ofEarned остаётся счётчиком «заработано всего» — только для витрины.
-    const income = tipsTotal + (post.price > 0 ? post.price * (2 + Math.floor(Math.random() * 6)) : 0);
+    const income = roundMoney(tipsTotal + (post.price > 0 ? post.price * (2 + Math.floor(Math.random() * 6)) : 0));
     if (income > 0) {
-        s.ofEarned += income;
+        s.ofEarned = roundMoney(s.ofEarned + income);
         try {
             addTransaction({ amount: income, label: 'Страница по подписке', category: 'подписки', silent: true });
         } catch (e) { console.warn('[GlassPhone] of payout failed:', e); }
@@ -1866,7 +1867,8 @@ async function taskHeader(what, { publicOnly = false, contactNames = [], brief =
     if(recurring) blocks.push('ESTABLISHED SOCIAL ACCOUNTS (reuse selectively, NEVER create a contact or secret knowledge just because listed):\n'+recurring+'\nCarry their identity, stable handle and established personality across appearances. Favor pinned accounts when relevant, but still include some fresh strangers.');
     const history = rpContextBlock(brief ? 3 : rich ? 24 : 12, { publicOnly });
     if (history) blocks.push('RECENT STORY:\n' + history);
-    blocks.push('SETTING: use the established place, era, season, institutions, names, technology, prices and currency. Output language does not determine country. If evidence is absent, keep details neutral.');
+    blocks.push('SETTING: use the established place, era, season, institutions, names and technology. Output language does not determine country. If evidence is absent, keep details neutral.');
+    blocks.push(phoneCurrencyPrompt());
     blocks.push(publicOnly
         ? 'PUBLIC KNOWLEDGE: outsiders know published information and events with a plausible witness. Private messages, closed-door scenes, notes, calendar, dating, subscriptions and finances are unknown unless explicitly disclosed. Do not derive gossip from private author context.'
         : 'KNOWLEDGE: author context is not shared knowledge. Each person knows only what they witnessed, were told or could access; preserve private messages, secrets and thoughts.');
@@ -2163,7 +2165,7 @@ export async function generateShopContent(catLabel, catHint, currency) {
     const prompt = `${await taskHeader(`generate an online shopping catalog for the "${catLabel}" category on ${getUserName()}'s phone.`)}
 Match the CITY / COUNTRY / SETTING of the roleplay — local brands, style, realistic price level in ${currency}. If the setting is fantasy/other-world, invent fitting shops.
 ${catHint}
-Generate 2-4 realistic stores/vendors, each with 4-7 items. "price" is a plain integer number in ${currency} (no sign, no text). Short vivid item descriptions (5-12 words). NO emojis.
+Generate 2-4 realistic stores/vendors, each with 4-7 items. "price" is a plain number in ${currency} (no sign, no text). Short vivid item descriptions (5-12 words). NO emojis.
 ${uiLangLine()}
 ${JSON_RULES}
 Format: [{"store":"Store name","items":[{"name":"Товар","price":1234,"desc":"краткое описание"}]}]`;
@@ -2519,7 +2521,7 @@ export async function generateStreamTick(stream, chatLog = [], userComment = nul
         ? `${getUserName()} (in the stream chat their nick is "${userNick}" — address them by that nick, not by their real name)`
         : getUserName();
     const userEvent = donation
-        ? `${who} just DONATED ${donation.amount} to the streamer${userComment ? ` with the message: "${userComment}"` : ''} — a donation alert popped on stream. The STREAMER MUST notice it and thank/react to the donor on stream (in their own style); chat reacts too (hype, envy, jokes).`
+        ? `${who} just DONATED ${fmtMoney(donation.amount)} to the streamer${userComment ? ` with the message: "${userComment}"` : ''} — a donation alert popped on stream. The STREAMER MUST notice it and thank/react to the donor on stream (in their own style); chat reacts too (hype, envy, jokes).`
         : (userComment
             ? `${who} just wrote in the stream chat: "${userComment}" — the STREAMER may notice and react on stream (read it aloud, answer, laugh), and chat may reply to them.`
             : 'Advance the stream a little: something happens on screen.');
@@ -4053,7 +4055,7 @@ MODE: ${mode === 'map' ? 'places to visit' : 'web search'}. CATEGORY: ${category
 Existing places (keep established names and geography consistent): ${JSON.stringify(known).slice(0,3500)}
 Invent plausible PUBLIC sites and venues for this exact city, country, era and setting. Do not expose private character/phone details. Do not pretend to have browsed the real internet. If a place is established by the story, preserve its name and location. New places are fictional background. Never book tickets, spend money, move characters or say the user has already visited.
 For a places search return 6 venues matching the query/category: museums, exhibitions, cinemas with screenings, theatres, cafes, parks, concerts. For web search return 4 useful pages with 2-4 short paragraphs each; include up to 3 places if relevant.
-Use plain text inside JSON values, no HTML or Markdown. Synthetic website URLs must end in .test. Category is museum|exhibition|cinema|theatre|cafe|park|music|other. Address and hours must fit the world. Price is a short string in the local currency, or free. A scheduled screening/exhibition may include event title, YYYY-MM-DD date and HH:MM time, consistent with roleplay date; otherwise leave event fields empty. x/y are schematic map coordinates from 12 to 88, not geographic coordinates. travel describes an approximate walk from the current story location only if that location is known; otherwise empty. Contacts are fictional venue contact details; omit phone if unknown.
+Use plain text inside JSON values, no HTML or Markdown. Synthetic website URLs must end in .test. Category is museum|exhibition|cinema|theatre|cafe|park|music|other. Address and hours must fit the world. Price is a short string in the selected phone currency, or free. A scheduled screening/exhibition may include event title, YYYY-MM-DD date and HH:MM time, consistent with roleplay date; otherwise leave event fields empty. x/y are schematic map coordinates from 12 to 88, not geographic coordinates. travel describes an approximate walk from the current story location only if that location is known; otherwise empty. Contacts are fictional venue contact details; omit phone if unknown.
 ${uiLangLine()}
 ${JSON_RULES}
 Return ONE JSON object: {"city":"city / district","pages":[{"title":"title","url":"https://example.test","summary":"one sentence","paragraphs":["paragraph"],"kind":"article|forum|listing|site"}],"places":[{"name":"venue","category":"museum","description":"what to do here","address":"address","hours":"hours","price":"price","phone":"","x":25,"y":40,"travel":"","event":"event title","date":"","time":""}]}`;
