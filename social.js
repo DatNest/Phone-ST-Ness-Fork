@@ -6,7 +6,7 @@ import { phonePlatformApp } from './phone-apps.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { buildPhoneCallContext, buildPhoneConversationContext, loreText } from './call-context.js';
 import { generateRaw, user_avatar, getThumbnailUrl, saveSettingsDebounced, amount_gen } from '../../../../script.js';
-import { resolveClockTokenLimit } from './clock-token-limit.js';
+import { resolveClockTokenLimit, resolvePhoneTokenLimit } from './clock-token-limit.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { extensionNames, extension_settings } from '../../../extensions.js';
 import { getMeta, saveMeta, keyOf, scanChat, getSettings, stripThink, textMentionsName, stripHandle, isBanned, displayName, getRpDateTime, extractTemporalContext, isUserName, isAppJournal, getPhoneMessageText, contactOriginalName, contactIdentityPrompt, resolveContactKey } from './state.js';
@@ -1352,10 +1352,9 @@ async function profileRequest(profileId, messages, maxTokens) {
 // шлём им сразу текстовую эмуляцию.
 const _noPrefill = new Set();
 
-function socialTokenLimit(requested = 1024) {
-    const taskLimit = Math.max(1, Math.min(32000, Math.trunc(Number(requested)) || 1024));
-    const configured = Math.max(0, Math.min(32000, parseInt(getSettings().socialMaxTokens) || 0));
-    return configured ? Math.min(taskLimit, configured) : taskLimit;
+function socialTokenLimit() {
+    const st = getSettings();
+    return resolvePhoneTokenLimit(SillyTavern.getContext(), st.socialProfileId, amount_gen, st.socialMaxTokens);
 }
 
 // One deadline for every phone LLM request. Without this, a stalled connection
@@ -1396,7 +1395,7 @@ async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill =
     const profileId = (storyClock && st.storyClockProfileId) || st.socialProfileId;
     // Clock has a small visible answer but reasoning tokens may share this ceiling.
     // Do not inherit a low social-app limit or a prose/assistant prefill setting.
-    maxTokens = storyClock ? resolveClockTokenLimit(SillyTavern.getContext(),profileId,amount_gen) : socialTokenLimit(maxTokens);
+    maxTokens = storyClock ? resolveClockTokenLimit(SillyTavern.getContext(),profileId,amount_gen) : socialTokenLimit();
     const usePrefill = !storyClock && !!(st.usePrefill && prefill) && !_noPrefill.has(profileId || '(current)');
     const useFigureSpaces = !storyClock && !!st.useFigureSpaces;
     const messages = buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces);
@@ -1555,7 +1554,7 @@ export async function testSocialProfile() {
     if (!st.socialProfileId) throw new Error('Профиль не выбран (стоит «Текущий API»)');
     const built = profileInfo(st.socialProfileId);
     try {
-        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: 'Reply with exactly: ok' }], 200);
+        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: 'Reply with exactly: ok' }], socialTokenLimit());
         const out = String(res.content || '').trim();
         // Наружу — куда РЕАЛЬНО ушёл запрос (видно, что не основное подключение)
         const where = res.info || built?.info || '?';
@@ -1590,14 +1589,14 @@ export async function describeImage(image) {
     if (!image) return '';
     const task = 'Describe the attached image in one concise factual paragraph: subjects, pose, expression, clothing, setting, lighting and legible text. Do not infer unseen details. Return only the description, or an empty string if unreadable. ' + uiLangLine();
     try {
-        // 800 токенов: 150 обрывало генерацию на полуслове («...подчерк»).
+        // Бюджет вижн-запроса берём из настроек текстовой модели телефона.
         // quietImage-фолбэк УДАЛЁН: он гнал полный контекст с пресетом (10к+ токенов),
         // и пресет перехватывал задачу — модель отвечала ролевым ходом вместо описания.
         let raw = '';
         if (getSettings().socialProfileId) {
             raw = await socialGen(task, { maxTokens: 800, image });
         } else {
-            raw = await currentApiVision(task, image, socialTokenLimit(800)) || '';
+            raw = await currentApiVision(task, image, socialTokenLimit()) || '';
         }
         // Полный текст: сколько описал — столько и в пост (абзацы схлопываются
         // в одну строку, чтобы не рвать разметку сообщения)
@@ -1672,9 +1671,8 @@ function parseJsonObject(raw) {
 }
 
 // Толерантный парс JSON-массива из ответа модели
-// Крупные структуры (группы, серверы, списки эфиров) на «думающих» моделях
-// рвутся: почти весь бюджет уходит в reasoning, а на JSON остаются крохи и
-// ответ обрывается на середине. Пустой разбор — один повтор с двойным лимитом.
+// При некорректном JSON повторяем запрос один раз с тем же настроенным
+// бюджетом. Не превышаем ручной лимит или лимит пресета.
 async function socialGenArray(prompt, opts = {}) {
     return await withDeadline(socialGenArrayCore(prompt, opts), 150_000, 'Обновление ленты');
 }
@@ -1683,10 +1681,8 @@ async function socialGenArrayCore(prompt, opts = {}) {
     const array = parseJsonArray(await socialGen(prompt, opts));
     // An empty array can be a valid "no reply" result; retry only malformed output.
     if (Array.isArray(array)) return array;
-    const previous = socialTokenLimit(opts.maxTokens || 1024);
-    const bigger = socialTokenLimit(Math.min(8192, previous * 2));
-    logReq('повтор (не удалось прочитать JSON)', `max ${bigger}`);
-    return parseJsonArray(await socialGen(prompt, { ...opts, maxTokens: bigger }));
+    logReq('повтор (не удалось прочитать JSON)', `max ${socialTokenLimit()}`);
+    return parseJsonArray(await socialGen(prompt, opts));
 }
 
 function parseJsonArray(raw) {

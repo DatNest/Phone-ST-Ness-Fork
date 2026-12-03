@@ -1,5 +1,6 @@
 import { registerPhoneSettings } from './phone-settings.js';
 import { clockPostCount } from './story-clock-sync.js';
+import { normalizePhoneTokenLimit } from './clock-token-limit.js';
 
 import { eventSource, event_types, saveSettingsDebounced, saveChatConditional } from '../../../../script.js';
 import { getSettings, getMeta, saveMeta, GP_VERSION, invalidateChatCache, invalidateStoryClockCache, getRpDateTime, factoryReset, wipePhoneTraces, captureRoleplayOutgoing, setPhoneQuietMode } from './state.js';
@@ -65,7 +66,7 @@ function setupSettingsPanel() {
             <summary><i class="fa-solid fa-layer-group"></i><span><b>Модель и контекст</b><small>Профиль, история и параметры ответа</small></span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
             <div class="gp-settings-group-body gp-settings-grid">
                 <label class="gp-settings-field"><span>Глубина инжекта</span><input type="number" id="gp-set-depth" class="text_pole gp-settings-number" min="0" max="100" step="1" value="${Math.max(0, Number(s.injectDepth) || 0)}"><small>0 — перед последним ходом</small></label>
-                <label class="gp-settings-field"><span>Макс. длина ответа</span><input type="number" id="gp-set-maxtokens" class="text_pole gp-settings-number" min="0" max="32000" step="256" value="${s.socialMaxTokens || 0}"><small>Верхняя граница; 0 = автоматически по задаче</small></label>
+                <label class="gp-settings-field"><span>Максимум токенов (max_tokens)</span><input type="number" id="gp-set-maxtokens" class="text_pole gp-settings-number" min="0" step="1" inputmode="numeric" value="${normalizePhoneTokenLimit(s.socialMaxTokens)}"><small>0 = из пресета выбранного профиля или текущего API. Любое другое число — лимит запроса.</small></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Профиль генерации телефона</span><span class="gp-settings-control-row"><select id="gp-set-profile" class="text_pole"></select><button class="menu_button gp-settings-icon-button" id="gp-profile-test" type="button" title="Проверить профиль (маленький запрос)" aria-label="Проверить профиль (маленький запрос)"><i class="fa-solid fa-plug-circle-check"></i></button></span><small>SMS, Direct, звонки и соцсети. Без выбранного профиля — текущий API.</small></label>
                 <label class="gp-settings-field"><span>Контекст соцсетей</span><select id="gp-set-ctxmode" class="text_pole"><option value="rich" ${s.socialContextMode !== 'lite' ? 'selected' : ''}>История + лорбук + карточка бота</option><option value="lite" ${s.socialContextMode === 'lite' ? 'selected' : ''}>Только срез истории</option></select><small>SMS, Direct и звонки всегда получают карточку, лорбук и историю ролевой. Чужие переписки исключены.</small></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Ролевая с нарратором</span><span class="gp-settings-checks"><label><input type="checkbox" id="gp-set-narrator" ${getMeta().narratorMode ? 'checked' : ''}><span>Мультиперсонажный режим (для этого чата)</span></label></span><small>Карточка описывает целый мир. Телефон выбирает действующих лиц по истории, карточке и лорбуку, а Narrator не становится аккаунтом. Записи об аккаунтах не создаются автоматически.</small></label>
@@ -339,7 +340,9 @@ function setupSettingsPanel() {
         updatePhoneInjection();
     });
     $('#gp-set-maxtokens').on('change', function () {
-        getSettings().socialMaxTokens = Math.max(0, Math.min(32000, parseInt(this.value) || 0));
+        const value = normalizePhoneTokenLimit(this.value);
+        this.value = value;
+        getSettings().socialMaxTokens = value;
         saveSettingsDebounced();
     });
     $('#gp-set-imgmodel').on('change', function () {

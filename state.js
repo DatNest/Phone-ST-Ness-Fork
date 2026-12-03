@@ -16,7 +16,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.23';
+export const GP_VERSION = '2.60.0-ness.24';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -86,7 +86,7 @@ const defaultSettings = () => ({
     imageGenStyleId: '',
     // One saved ExtBlocks block supplies prompts for every phone image.
     imageGenBlockKey: '',
-    // Верхний лимит ответа. 0 = бюджет задачи; короткие задачи не раздуваются.
+    // Реальный бюджет генерации телефона. 0 = пресет выбранного профиля / текущий API.
     socialMaxTokens: 0,
     // Квадрат 1:1 для инста-постов
     imageGenSquare: true,

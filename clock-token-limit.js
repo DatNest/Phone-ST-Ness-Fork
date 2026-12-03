@@ -20,3 +20,12 @@ export function resolveClockTokenLimit(ctx, profileId, amountGen) {
     if(active!==null)return active;
     throw new Error('Не удалось прочитать лимит ответа из настроек подключения SillyTavern.');
 }
+
+// A user-supplied budget is an exact API limit, never a cap on a task default.
+export function normalizePhoneTokenLimit(value) {
+    const n = Math.trunc(Number(value));
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+export function resolvePhoneTokenLimit(ctx, profileId, amountGen, configured) {
+    return normalizePhoneTokenLimit(configured) || resolveClockTokenLimit(ctx, profileId, amountGen);
+}
