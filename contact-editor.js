@@ -3,7 +3,8 @@ import { makeHandle, setContactHandle, setContactAvatar, getContactAvatar, compr
 import { saveBase64AsFile } from '../../../utils.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
 import { lang } from './i18n.js';
-import { applyProfileTheme } from './profile-sources-ui.js';
+import { applyProfileTheme,profileSourcesHtml,bindProfileSources } from './profile-sources-ui.js';
+import {characterSourceKey,writeCharacterSources} from './character-sources-core.js';
 import { contactAvatarGeneratorHtml, bindContactAvatarGenerator } from './contact-avatar-ui.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -17,6 +18,7 @@ export async function savePhoneContact(data){
     if(data.label&&data.label.trim()!==name)renameContact(key,data.label);
     if(data.handle)setContactHandle(key,data.handle);
     if(image)setContactAvatar(key,image,data.avatarFile?null:data.avatarProfile);
+    if(Array.isArray(data.characterSources)&&data.characterSources.length)writeCharacterSources(root,key,data.characterSources);
     saveMeta();return key;
 }
 export function openPhoneContactEditor(screen,api,options={}){
@@ -27,8 +29,11 @@ export function openPhoneContactEditor(screen,api,options={}){
         (!contact?'<label>'+L('Имя в контактах · необязательно','Saved label · optional')+'<input id="gp-contact-create-label" maxlength="60" placeholder="'+L('Например: Подруженька','For example: My bestie')+'"></label>':'')+
         '<label>'+L(contact?'Номер':'Номер · пусто = автоматически',contact?'Number':'Number · leave blank to generate')+'<input type="tel" id="gp-contact-create-number" maxlength="60" value="'+esc(contact?.number||options.number||'')+'"></label>'+
         '<label>'+L('Ник · необязательно','Handle · optional')+'<input id="gp-contact-create-handle" maxlength="21" placeholder="'+esc(makeHandle(source))+'"></label>'+
+        profileSourcesHtml({character:true})+
         '<button class="gp-web-primary" id="gp-contact-create-save">'+L(options.stage?'Добавить участника':'Сохранить',options.stage?'Add participant':'Save')+'</button></div>',screen.dataset.phoneView||'list');
+    shade.classList.add('gp-contact-editor-shade');
     applyProfileTheme(shade.querySelector('.gp-web-sheet'));
+    const sources=bindProfileSources(shade,{key:contact?characterSourceKey(resolveContactKey(contact.key)):'',name:()=>source||shade.querySelector('#gp-contact-create-name').value,character:true,deferred:!contact});
     let avatarFile=null,preview='',generatedAvatar='',generatedProfile=null;
     let stopAvatar=()=>{};
     shade.cleanup=()=>{stopAvatar();if(preview)URL.revokeObjectURL(preview);};
@@ -45,7 +50,7 @@ export function openPhoneContactEditor(screen,api,options={}){
     shade.querySelector('#gp-contact-create-name').oninput=e=>{if(!contact)shade.querySelector('#gp-contact-create-handle').placeholder=makeHandle(e.target.value);};
     shade.querySelector('#gp-contact-create-save').onclick=async()=>{
         const name=shade.querySelector('#gp-contact-create-name').value.trim();if(!name){api.toast(L('Введи имя','Enter a name'));return;}
-        const data={name:contact?source:name,label:contact?name:shade.querySelector('#gp-contact-create-label').value.trim(),number:shade.querySelector('#gp-contact-create-number').value.trim(),handle:shade.querySelector('#gp-contact-create-handle').value.trim(),avatarFile,avatarImage:generatedAvatar,avatarProfile:generatedProfile,edit:!!contact};
+        const data={name:contact?source:name,label:contact?name:shade.querySelector('#gp-contact-create-label').value.trim(),number:shade.querySelector('#gp-contact-create-number').value.trim(),handle:shade.querySelector('#gp-contact-create-handle').value.trim(),avatarFile,avatarImage:generatedAvatar,avatarProfile:generatedProfile,edit:!!contact,...(!contact?{characterSources:sources?.getRows()||[]}: {})};
         const save=shade.querySelector('#gp-contact-create-save');save.disabled=true;
         try{
             let key=null;

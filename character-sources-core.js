@@ -4,6 +4,13 @@ export function characterSourceRows(root,key){
  const store=root?.profileSources,k=characterSourceKey(key);
  return normalizeProfileSources(store&&Object.hasOwn(store,k)?store[k]:[]).filter(r=>r.type==='card'||r.type==='entry');
 }
+export function writeCharacterSources(root,key,rows){
+ if(!root||!key||!Array.isArray(rows))return false;
+ if(!root.profileSources||typeof root.profileSources!=='object'||Array.isArray(root.profileSources))root.profileSources={};
+ const value=normalizeProfileSources(rows).filter(r=>r.type==='card'||r.type==='entry');
+ Object.defineProperty(root.profileSources,characterSourceKey(key),{value,writable:true,configurable:true,enumerable:true});
+ return true;
+}
 export function selectedCharacterCards(root,key,cards){
  const ids=new Set(characterSourceRows(root,key).filter(r=>r.type==='card'&&r.card).map(r=>r.card));
  return (cards||[]).filter((card,i)=>ids.has(profileCardId(card,i)));

@@ -6032,3 +6032,12 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-sms-arriving{animation:gp-sms-arrive 180ms cubic-bezier(.2,.8,.2,1) both}
 @keyframes gp-sms-arrive{from{opacity:0;transform:translate3d(0,7px,0) scale(.98)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
 @media(prefers-reduced-motion:reduce){#gp-phone .gp-sms-arriving{animation:none}}
+
+/* The same character source picker in Contacts and SMS. */
+#gp-phone#gp-phone .gp-contact-editor .gp-profile-sources{margin:16px 0 10px;min-width:0;box-sizing:border-box}
+#gp-phone#gp-phone .gp-contact-editor .gp-profile-sources summary{min-height:26px;display:flex!important;flex-wrap:nowrap;align-items:center;gap:8px;width:100%!important;max-width:none!important;box-sizing:border-box;white-space:normal!important;word-break:normal!important}
+#gp-phone#gp-phone .gp-contact-editor .gp-profile-sources summary>span{flex:1;min-width:0;font:600 13px/1.4 system-ui,sans-serif;color:var(--gp-profile-ink)!important}
+#gp-phone#gp-phone .gp-contact-editor .gp-profile-sources summary>small{margin:0;flex:none;color:var(--gp-profile-ink)!important;opacity:.85}
+#gp-phone#gp-phone .gp-contact-editor .gp-profile-sources .gp-ps-add{display:grid;grid-template-columns:minmax(0,1fr) 38px;gap:8px}
+#gp-phone#gp-phone .gp-contact-editor .gp-profile-sources select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;color:var(--gp-profile-ink)!important;background:var(--gp-profile-bg)!important}
+#gp-phone#gp-phone .gp-contact-editor-shade>.gp-web-sheet{max-height:90%;overflow-y:auto;overscroll-behavior:contain;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
