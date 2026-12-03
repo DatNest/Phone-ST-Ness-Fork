@@ -5945,3 +5945,9 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-of-subscriber-row{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--gp-profile-line)}
 #gp-phone .gp-of-subscriber-row>div:nth-child(2){flex:1;min-width:0;display:grid;gap:3px;overflow-wrap:anywhere;font-size:13px}
 #gp-phone .gp-of-subscriber-row button{flex:none;width:auto}
+
+/* Marker scope is independent of per-chat appearance. */
+#gp-phone .gp-marker-scope{display:grid;gap:8px;padding:12px;border:1px solid var(--gp-border-soft);border-radius:14px;background:var(--gp-glass);color:var(--gp-text);min-width:0}
+#gp-phone .gp-marker-scope-heading,#gp-phone .gp-marker-scope-switch{display:flex;align-items:center;gap:9px;font-size:13px;line-height:1.4}
+#gp-phone .gp-marker-scope-switch input{width:17px;height:17px;flex:none;margin:0;accent-color:var(--gp-accent-a)}
+#gp-phone .gp-marker-scope small{font-size:11px;line-height:1.5;color:var(--gp-text-dim)}

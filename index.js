@@ -5,7 +5,7 @@ import { smsMarkerConfig,compileSmsTemplate,markedSmsSnapshot,recentSmsPosts } f
 import { normalizePhoneTokenLimit } from './clock-token-limit.js';
 
 import { eventSource, event_types, saveSettingsDebounced, saveChatConditional } from '../../../../script.js';
-import { getSettings, getMeta, saveMeta, GP_VERSION, invalidateChatCache, invalidateStoryClockCache, getRpDateTime, factoryReset, wipePhoneTraces, captureRoleplayOutgoing, syncMarkedRoleplaySms, isAppJournal, setPhoneQuietMode } from './state.js';
+import { getSettings, getMeta, saveMeta, GP_VERSION, invalidateChatCache, invalidateStoryClockCache, getRpDateTime, factoryReset, wipePhoneTraces, captureRoleplayOutgoing, syncMarkedRoleplaySms, isAppJournal, setPhoneQuietMode, getRpMarkerSettings, rpMarkersShared, setRpMarkersShared, saveRpMarkerSettings } from './state.js';
 import { updatePhoneInjection } from './prompts.js';
 import { syncPhoneStoryClock, cancelStoryClockSync, refreshStoryClockStatus, initUI, checkNewIncoming, resetIncomingCounters, updateFabBadge, render, isPhoneOpen, closePhone, applySkin, applyWallpaper, applyChatHiding, toast, notifyBankReminders, notifyDeliveries, deliverScamSms } from './ui.js';
 import { harvestSocialTags, setUserHandle, getUserHandle, listIigProfiles, listIigStyles, listImageBuckets, currentExtModel, stripFakeJournal } from './social.js';
@@ -41,6 +41,7 @@ if (!document.getElementById(cssId)) {
 }
 
 // ── Controls for the Settings app inside the phone ──
+let refreshRpMarkerForm=()=>{};
 function setupSettingsPanel() {
     const s = getSettings();
     const html = `
@@ -80,6 +81,11 @@ function setupSettingsPanel() {
                         <label>Звонки: каждые <input id="gp-set-npccall" class="text_pole" type="number" min="1" max="100" value="${Math.min(100,Math.max(1,Number(s.npcCallEvery)||12))}" style="width:65px"> RP-ответов</label>
                     </div>
                     <small>ИИ ищет естественный повод в прямых и косвенных событиях RP, но может решить никому не писать. Только существующие контакты с установленной связью; без звука и без инструкций в основной чат. Переключатель «Приостановить входящие» отключает инициативу.</small>
+                </div>
+                <div class="gp-settings-wide gp-marker-scope">
+                    <div class="gp-marker-scope-heading"><i class="fa-solid fa-link" aria-hidden="true"></i><b>Метки ролевой</b></div>
+                    <label class="gp-marker-scope-switch"><input type="checkbox" id="gp-set-marker-shared"><span>Общие метки для всех чатов</span></label>
+                    <small id="gp-marker-scope-hint" aria-live="polite"></small>
                 </div>
                 <div class="gp-settings-wide gp-story-clock-settings">
                     <label class="gp-settings-field gp-settings-wide"><span>Откуда брать дату и время</span><select id="gp-set-clock-mode" class="text_pole"><option value="markers">Из меток в RP (без ИИ)</option><option value="ai">ИИ / HUD (старый режим)</option></select></label>
@@ -580,21 +586,34 @@ function setupSettingsPanel() {
         if(getSettings().storyClockMode==='markers')void syncPhoneStoryClock();
     });
     for(const [id,key] of Object.entries(clockMarkerFields)){
-        $('#'+id).val(getSettings()[key]||'').on('input',function(){
-            cancelStoryClockSync();getSettings()[key]=this.value;
-            saveSettingsDebounced();invalidateChatCache();refreshStoryClockStatus();
-        }).on('change',()=>{if(getSettings().storyClockMode==='markers')void syncPhoneStoryClock();});
+        $('#'+id).on('change',function(){
+            cancelStoryClockSync();saveRpMarkerSettings({[key]:this.value});
+            refreshStoryClockStatus();
+            if(getSettings().storyClockMode==='markers')void syncPhoneStoryClock();
+        });
     }
     showClockMode();
     const markerFields={start:'gp-set-sms-marker-start',end:'gp-set-sms-marker-end',template:'gp-set-sms-marker-template',every:'gp-set-sms-marker-every'};
-    const markerConfig=smsMarkerConfig(getSettings().rpSmsMarkers);
-    $('#gp-set-sms-marker-enabled').prop('checked',markerConfig.enabled);
-    for(const [key,id] of Object.entries(markerFields))$('#'+id).val(markerConfig[key]);
-    const saveSmsMarkerConfig=()=>{
+    refreshRpMarkerForm=()=>{
+        const profile=getRpMarkerSettings(),shared=rpMarkersShared(),cfg=smsMarkerConfig(profile.rpSmsMarkers);
+        $('#gp-set-marker-shared').prop('checked',shared);
+        $('#gp-marker-scope-hint').text(shared?'Дата, время и SMS используют единый профиль. Изменения действуют во всех чатах с общими метками.':'Дата, время и SMS настроены только для этого чата. Общий профиль не изменится.');
+        for(const [id,key] of Object.entries(clockMarkerFields))$('#'+id).val(profile[key]);
+        $('#gp-set-sms-marker-enabled').prop('checked',cfg.enabled);
+        for(const [key,id] of Object.entries(markerFields))$('#'+id).val(cfg[key]);
+        $('#gp-sms-marker-status').text('');
+    };
+    refreshRpMarkerForm();
+    $('#gp-set-marker-shared').on('change',function(){
+        setRpMarkersShared(this.checked);refreshRpMarkerForm();refreshStoryClockStatus();
+        if(getSettings().storyClockMode==='markers')void syncPhoneStoryClock();
+    });
+    const saveSmsMarkerConfig=({scan=false}={})=>{
         const cfg=smsMarkerConfig({enabled:$('#gp-set-sms-marker-enabled').prop('checked'),...Object.fromEntries(Object.entries(markerFields).map(([key,id])=>[key,$('#'+id).val()]))});
         const status=$('#gp-sms-marker-status');
         try{compileSmsTemplate(cfg.template);if(!cfg.start||!cfg.end||cfg.start===cfg.end)throw Error('Укажи разные непустые границы блока.');
-            getSettings().rpSmsMarkers=cfg;saveSettingsDebounced();
+            saveRpMarkerSettings({rpSmsMarkers:cfg});
+            if(!scan){status.text('Метки сохранены.');return;}
             const n=syncMarkedRoleplaySms({force:true});if(n)saveChatConditional().catch(console.warn);
             invalidateChatCache();checkNewIncoming({silent:true});if(isPhoneOpen())render();
             const {picked}=recentSmsPosts(SillyTavern.getContext()?.chat||[],m=>isPhoneOnlyClockMessage(m)||isAppJournal(m));
@@ -602,8 +621,8 @@ function setupSettingsPanel() {
             status.text(!cfg.enabled?'Чтение меток выключено.':getSettings().quietMode?'Метки сохранены. Входящие приостановлены.':'Найдено сообщений: '+found.length+' · вложений: '+found.filter(r=>r.photoDesc).length);
         }catch(e){status.text(String(e.message||e));}
     };
-    $('#gp-set-sms-marker-enabled,#gp-set-sms-marker-every').on('change',saveSmsMarkerConfig);
-    $('#gp-set-sms-marker-test').on('click',saveSmsMarkerConfig);
+    $('#gp-set-sms-marker-enabled,#gp-set-sms-marker-every,#gp-set-sms-marker-start,#gp-set-sms-marker-end,#gp-set-sms-marker-template').on('change',()=>saveSmsMarkerConfig());
+    $('#gp-set-sms-marker-test').on('click',()=>saveSmsMarkerConfig({scan:true}));
     $('#gp-set-clock-post-count').on('change',function(){
         const count=clockPostCount(this.value);
         this.value=String(count);
@@ -830,6 +849,7 @@ jQuery(async () => {
         if (event_types.CHAT_CHANGED) {
             eventSource.on(event_types.CHAT_CHANGED, () => {
                 cancelStoryClockSync();
+                refreshRpMarkerForm();
                 clearPhoneNotifications();
                 clearTimeout(instagramJournalTimer);
                 invalidateChatCache();
@@ -849,7 +869,7 @@ jQuery(async () => {
                     applyChatHiding();
                     // Ник юзера per-chat — обновляем поле в настройках
                     try { $('#gp-set-handle').val(getUserHandle().replace(/^@/, '')); } catch (e) { /* ignore */ }
-                    try { invalidateStoryClockCache(); refreshStoryClockForm(); } catch (e) { /* ignore */ }
+                    try { invalidateStoryClockCache(); refreshRpMarkerForm(); refreshStoryClockForm(); } catch (e) { /* ignore */ }
                     if (isPhoneOpen()) render();
                 }, 150);
             });

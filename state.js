@@ -1,10 +1,11 @@
 import { readLocalStoryClock } from './story-clock-markers.js';
+import { effectiveMarkerProfile,usesSharedMarkers,changeMarkerScope,writeMarkerProfile } from './rp-marker-scope.js';
 import { defaultSmsMarkers,smsMarkerConfig,markedSmsSnapshot,buildMarkedSmsSnapshot,recentSmsPosts,compileSmsTemplate,mergeMarkedSmsEntries } from './rp-sms-markers.js';
 import { smsReactions } from './sms-reactions.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { PHONE_APPS, phoneAppId, phoneAppInstalled, phoneTagApp } from './phone-apps.js';
 
-import { chat_metadata } from '../../../../script.js';
+import { chat_metadata, saveSettingsDebounced } from '../../../../script.js';
 import { extension_settings, saveMetadataDebounced } from '../../../extensions.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { readPhoneMessage } from './message-sources.js';
@@ -17,7 +18,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.29';
+export const GP_VERSION = '2.60.0-ness.30';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -716,8 +717,19 @@ export function getRoleplaySmsOptions() {
     };
 }
 
+export function getRpMarkerSettings(){return effectiveMarkerProfile(getSettings(),getMeta());}
+export function rpMarkersShared(){return usesSharedMarkers(getMeta());}
+export function setRpMarkersShared(shared){
+ if(changeMarkerScope(getSettings(),getMeta(),!!shared)){saveMeta();invalidateChatCache();}
+}
+export function saveRpMarkerSettings(patch){
+ const scope=writeMarkerProfile(getSettings(),getMeta(),patch);
+ if(scope==='local')saveMeta();else saveSettingsDebounced();
+ invalidateChatCache();
+ return scope;
+}
 export function syncMarkedRoleplaySms({force=false}={}){
-    const settings=getSettings(),cfg=smsMarkerConfig(settings.rpSmsMarkers);
+    const settings=getSettings(),cfg=smsMarkerConfig(getRpMarkerSettings().rpSmsMarkers);
     if(!cfg.enabled||!isPhoneAppInstalled('list')||settings.quietMode)return 0;
     const chat=SillyTavern.getContext()?.chat||[],external=settings.externalBlocks!==false;
     const {count,picked}=recentSmsPosts(chat,m=>isAppJournal(m)||isPhoneOnlyClockMessage(m));
@@ -1188,7 +1200,7 @@ export function extractTemporalContext(text, base = null) {
 export function invalidateStoryClockCache() { /* cache is content-addressed */ }
 export function getRpDateTime() {
     const settings=getSettings();
-    if(settings.storyClockMode!=='ai')return readLocalStoryClock(SillyTavern.getContext()?.chat||[],settings,isPhoneOnlyClockMessage);
+    if(settings.storyClockMode!=='ai')return readLocalStoryClock(SillyTavern.getContext()?.chat||[],getRpMarkerSettings(),isPhoneOnlyClockMessage);
     return chat_metadata?.[META_KEY]?.storyClockAi?.value || null;
 }
 
@@ -1401,7 +1413,7 @@ function scanChatUncached() {
                 if(dir==='in'&&wasSmsBlockedAt(key,i))continue;
                 const eventId=i+':'+(10000000+row.offset);
                 const hidden=!!getMeta().rpSmsHidden[eventId];
-                const markedDate=row.date||(!time&&getSettings().storyClockMode!=='ai'?readLocalStoryClock([msg],getSettings(),isPhoneOnlyClockMessage):null);
+                const markedDate=row.date||(!time&&getSettings().storyClockMode!=='ai'?readLocalStoryClock([msg],getRpMarkerSettings(),isPhoneOnlyClockMessage):null);
                 let markedTime=time&&!row.date?new Date(time.getTime()):null;
                 if(!markedTime&&Number.isInteger(markedDate?.year)&&markedDate.month&&markedDate.day){
                     markedTime=new Date(0);markedTime.setFullYear(markedDate.year,markedDate.month-1,markedDate.day);
