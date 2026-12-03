@@ -38,7 +38,7 @@ export function toggleSmsReaction(message,id) {
 // tag. Editing reactions changes that key: persist the displayed attachment.
 export function preserveSmsMedia(tag,message) {
     for(const [source,target] of [['img','img'],['mediaKind','mediaKind'],['stickerId','stickerId'],
-        ['stickerCaption','stickerCaption'],['photoDesc','photo'],['photoGenDesc','photoEdit'],['shot','shot']]) {
+        ['stickerCaption','stickerCaption'],['photoDesc','photo'],['photoGenDesc','photoEdit'],['useLatestOutfit','useLatestOutfit'],['shot','shot']]) {
         if(message[source]!=null && tag[target]==null)tag[target]=message[source];
     }
     return tag;

@@ -80,3 +80,14 @@ test('MMS editing and immediate generation are independent controls',()=>{
     assert.match(state,/entry.photoGenDesc=limitImageDescription\(j.photoEdit,getSettings\(\)\)/);
     assert.match(markers,/prev\?\.photoEdit\?\{photoEdit:prev.photoEdit\}/);
 });
+
+test('MMS has a separate persistent wardrobe choice and immediate generation forwards it',()=>{
+    const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    const ui=source('ui.js'),state=source('state.js'),markers=source('rp-sms-markers.js');
+    assert.match(ui,/photoDescription&&phoneOutfitAvailable\(\)/);
+    assert.match(ui,/data-mms-outfit="\$\{mi\}"/);
+    assert.match(ui,/j\.useLatestOutfit=selected/);
+    assert.match(ui,/useLatestOutfit:phoneOutfitAvailable\(\)&&m\.useLatestOutfit===true/);
+    assert.match(state,/entry\.useLatestOutfit=j\.useLatestOutfit/);
+    assert.match(markers,/useLatestOutfit:m\.useLatestOutfit\?\?match\.useLatestOutfit/);
+});

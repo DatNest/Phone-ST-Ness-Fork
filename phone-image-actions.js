@@ -5,7 +5,7 @@ import { bankIcon } from './bank-icons.js';
 import { lang } from './i18n.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 export function phoneOutfitAvailable(){return getSettings().imageCfgKey==='spImagen';}
-export function outfitCheckboxHtml(checked=false){return '<label class="gp-image-outfit-choice"><input type="checkbox" data-phone-outfit '+(checked?'checked':'')+'><span>'+L('Брать одежду из последнего поста','Use outfit from latest RP post')+'</span></label>';}
+export function outfitCheckboxHtml(checked=false,disabled=false){return '<label class="gp-image-outfit-choice"><input type="checkbox" data-phone-outfit '+(checked?'checked':'')+(disabled?' disabled':'')+'><span>'+L('Брать одежду из последнего поста','Use outfit from latest RP post')+'</span></label>';}
 export function chooseImageRepeat(post,cancelKey,host,view,selection){
  const preparedPrompt=savedImagePrompt(post,cancelKey);
  const repeat=!!(getSettings().imageGenBlockKey&&preparedPrompt);

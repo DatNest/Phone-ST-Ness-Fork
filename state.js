@@ -1388,6 +1388,7 @@ function scanChatUncached() {
                 }
                 if (j.photo) entry.photoDesc = limitImageDescription(j.photo,getSettings());
                 if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=limitImageDescription(j.photoEdit,getSettings());
+                if(typeof j.useLatestOutfit==='boolean')entry.useLatestOutfit=j.useLatestOutfit;
                 if (j.shot) entry.shot = j.shot;
                 if (groupName) {
                     if (body || entry.img || entry.photoDesc) pushMsg(`group:${keyOf(groupName)}`, entry, groupName);
@@ -1450,6 +1451,7 @@ function scanChatUncached() {
                 // ММС от персонажа: описание фото → стеклянная заглушка в пузыре
                 if (j.photo) entry.photoDesc = limitImageDescription(j.photo,getSettings());
                 if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=limitImageDescription(j.photoEdit,getSettings());
+                if(typeof j.useLatestOutfit==='boolean')entry.useLatestOutfit=j.useLatestOutfit;
                 // Голосовое: text = расшифровка, в пузыре рисуем дорожку
                 if (j.voice) entry.voice = true;
                 // Сгенерированное фото ММС (кнопка на заглушке пишет img в тег)
@@ -1492,7 +1494,7 @@ function scanChatUncached() {
                 const rpDate=markedDate?.day&&markedDate?.month?String(markedDate.day).padStart(2,'0')+'.'+String(markedDate.month).padStart(2,'0'):'';
                 pushMsg(peer,{dir,text:row.text,idx:i,time:markedTime,rpTime:row.time,rpDate,from:dir==='in'?peer:undefined,
                     tagStart:10000000+row.offset,eventId,rpInferred:true,rpMarked:true,rpMarkerHidden:hidden,rpMarkerId:row.id,
-                    photoDesc:limitImageDescription(row.photoDesc,getSettings())||undefined,photoGenDesc:limitImageDescription(row.photoEdit,getSettings())||undefined,img:row.img||undefined,
+                    photoDesc:limitImageDescription(row.photoDesc,getSettings())||undefined,photoGenDesc:limitImageDescription(row.photoEdit,getSettings())||undefined,img:row.img||undefined,useLatestOutfit:row.useLatestOutfit,
                     reactions:smsReactions(Array.isArray(getMeta().rpSmsReactions[eventId])?{reactions:getMeta().rpSmsReactions[eventId]}:{react:getMeta().rpSmsReactions[eventId]})});
                 addContact(peer,'','rp-sms-marker',true);
             }

@@ -2318,6 +2318,7 @@ function renderThread(screen) {
         } else if (photoDescription) {
             media = `<div class="gp-bubble-img gp-bubble-img-gen" style="${avatarStyle((m.from || t.name) + photoDescription)}">${mediaActions}<span>${ic('fa-image')}</span><i data-mmsdesc="${esc(genKey)}">${esc(photoDescription)}</i></div>`;
         }
+        if(photoDescription&&phoneOutfitAvailable())media+=`<div class="gp-mms-outfit" data-mms-outfit="${mi}">${outfitCheckboxHtml(m.useLatestOutfit===true,busy)}</div>`;
         // В группе подписываем отправителя входящих — КАЖДОМУ свой цвет
         // (тот же хэш, что у аватара-градиента → цвет ника совпадает с аватаром)
         const groupSender=t.isGroup&&m.dir==='in'&&m.from?senderInfo(m.from):null;
@@ -2664,6 +2665,28 @@ function renderThread(screen) {
         failed:()=>toast('Не получилось сохранить реакцию','fa-circle-exclamation'),
     });
 
+    // Persist the per-image wardrobe selection without opening a sheet or
+    // starting generation. The same image generator handles SP Imagen.
+    screen.querySelectorAll('[data-mms-outfit]').forEach(wrap=>{
+        wrap.addEventListener('click',e=>e.stopPropagation());
+        const input=wrap.querySelector('[data-phone-outfit]');
+        input.onchange=async()=>{
+            const m=t.messages[Number(wrap.dataset.mmsOutfit)];
+            if(!m||!attachmentCurrent())return;
+            const key=m.eventId||`${m.idx}:${m.tagStart}`,selected=input.checked;
+            if(_mmsGenBusy.has(key)){input.checked=m.useLatestOutfit===true;return;}
+            _mmsGenBusy.add(key);input.disabled=true;
+            try{
+                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);j.useLatestOutfit=selected;});
+                if(!attachmentCurrent())return;
+                if(saved)m.useLatestOutfit=selected;
+                else{input.checked=m.useLatestOutfit===true;toast('Не удалось сохранить выбор одежды','fa-circle-exclamation');}
+            }finally{
+                _mmsGenBusy.delete(key);
+                if(attachmentCurrent())render();
+            }
+        };
+    });
     // The pencil only edits the saved visual description; no image request.
     screen.querySelectorAll('[data-mmsedit]').forEach(button=>button.addEventListener('click',e=>{
         e.stopPropagation();
@@ -2726,7 +2749,7 @@ function renderThread(screen) {
                 if(getMeta()!==owner||!attachmentCurrent())return;
                 const el=document.querySelector(`[data-mmsdesc="${CSS.escape(genKey)}"]`);
                 if(el)el.textContent=status;
-            },genKey,{phoneApp});
+            },genKey,{phoneApp,useLatestOutfit:phoneOutfitAvailable()&&m.useLatestOutfit===true});
             // Персистим через общий rewriteSmsTag: он ищет тег по его ТЕКСТУ.
             // (Раньше здесь была своя копия логики, резавшая по индексам —
             // а они посчитаны по stripThink-версии и съезжают, если модель
