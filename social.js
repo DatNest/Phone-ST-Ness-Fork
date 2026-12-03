@@ -1576,13 +1576,13 @@ export async function testSocialProfile() {
 // пресета и истории Tavern. При ошибке возвращается пустое описание.
 // In-flight дедуп: публикация и открытие поста могли запустить описание ПАРАЛЛЕЛЬНО
 // (двойной запрос к API). Один пост — один запрос, остальные ждут его же промис.
-const _describeInFlight = new Map();
+const _describeInFlight = new WeakMap();
 
 export async function describePostImage(post) {
     if (!post?.image || post.imgDesc) return false;
-    if (_describeInFlight.has(post.id)) return _describeInFlight.get(post.id);
-    const p = _describePostImageInner(post).finally(() => _describeInFlight.delete(post.id));
-    _describeInFlight.set(post.id, p);
+    if (_describeInFlight.has(post)) return _describeInFlight.get(post);
+    const p = _describePostImageInner(post).finally(() => _describeInFlight.delete(post));
+    _describeInFlight.set(post, p);
     return p;
 }
 
@@ -1615,9 +1615,10 @@ export async function describeImage(image) {
 }
 
 async function _describePostImageInner(post) {
-    const owner = getMeta();
-    const desc = await describeImage(post.image);
-    if (!desc || getMeta() !== owner) return false;
+    const owner = getMeta(), image = post.image;
+    const desc = await describeImage(image);
+    if (!desc || getMeta() !== owner || post.image !== image) return false;
+    if (post.imgDesc) return true;
     post.imgDesc = desc;
     saveMeta();
     return true;
@@ -2086,12 +2087,14 @@ export async function generateReplyToComment(kind, item, targetComment, userText
     const ak = targetComment.ak;
     const isContact = typeof ak === 'string' && ak.startsWith('contact:');
     if (!isContact) return null; // рандомные аккаунты не отвечают
+    const separatePhoto = isIg ? await prepareSeparatePhoto(item) : false;
 
     const postDesc = kind === 'tw'
         ? `tweet by ${item.author}: "${item.text}"`
         : `Instagram post by ${item.author}: "${item.caption || item.imgDesc}"`;
     const prompt = `${await taskHeader(`write ONE short social-media reply as the character ${authorName}.`)}
 ${postDesc}
+${separatePhoto ? `Visible photo contents: ${JSON.stringify(item.imgDesc)}.` : ''}
 ${authorName} commented: "${targetComment.text}"
 ${getUserName()} replied to ${authorName}'s comment: "${userText}"
 
