@@ -103,9 +103,9 @@ export function buildMarkedSmsSnapshot(message,settings,external=true){
  if(old?.source===source){const ids=new Set(rows.map(r=>r.id));for(const row of old.rows||[])if(!ids.has(row.id))rows.push(row);}
  return {source,config,revision:PARSER_REVISION,rows,diagnostic:{...diagnostic,matched}};
 }
-export function recentSmsPosts(chat,excluded=()=>false,limit=2){
+export function recentSmsPosts(chat,excluded=()=>false,limit=2,countAll=true){
  const picked=[];let count=0;limit=Math.min(50,Math.max(1,Number(limit)||2));
- for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(!m?.mes||m.is_system||excluded(m))continue;count++;if(picked.length<limit)picked.push({message:m,index:i});}
+ for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(!m?.mes||m.is_system||excluded(m))continue;count++;if(picked.length<limit)picked.push({message:m,index:i});if(!countAll&&picked.length>=limit)break;}
  return {count,picked:picked.reverse()};
 }
 

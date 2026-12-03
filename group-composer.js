@@ -2,6 +2,7 @@ import { getMeta, getThreadList, getThread, addGroup, keyOf } from './state.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
 import { openPhoneContactEditor, savePhoneContact } from './contact-editor.js';
 import { lang } from './i18n.js';
+import { applyProfileTheme } from './profile-sources-ui.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function openGroupComposer(screen,api,draft={name:'',notes:'',selected:[],newContacts:[]}){
@@ -15,6 +16,7 @@ export function openGroupComposer(screen,api,draft={name:'',notes:'',selected:[]
         '<button type="button" class="gp-home-primary" id="gp-group-add-new"><i class="fa-solid fa-user-plus"></i> '+L('Добавить нового участника','Add a new participant')+'</button>'+
         '<button type="button" class="gp-web-primary" id="gp-group-compose-save"><i class="fa-solid fa-users"></i> '+L('Создать группу','Create group')+'</button>'+
         (api.generate?'<button type="button" class="gp-web-textbutton" id="gp-group-suggest">'+L('Предложить чаты по ролевой','Suggest groups from the story')+'</button>':'')+'</div>','list');
+    applyProfileTheme(shade.querySelector('.gp-web-sheet'));
     function remember(){draft.name=shade.querySelector('#gp-group-compose-name').value;draft.notes=shade.querySelector('#gp-group-compose-notes').value;draft.selected=[...shade.querySelectorAll('[data-group-contact]:checked')].map(e=>e.dataset.groupContact);}
     shade.querySelector('#gp-group-add-new').onclick=()=>{remember();closePhoneSheet(shade);openPhoneContactEditor(screen,api,{stage:true,onSave:data=>{draft.newContacts.push(data);openGroupComposer(screen,api,draft);},onCancel:()=>openGroupComposer(screen,api,draft)});};
     shade.querySelectorAll('[data-group-remove]').forEach(b=>b.onclick=()=>{remember();draft.newContacts.splice(Number(b.dataset.groupRemove),1);closePhoneSheet(shade);openGroupComposer(screen,api,draft);});

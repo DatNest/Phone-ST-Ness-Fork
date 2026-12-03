@@ -14,11 +14,14 @@ export function groupEventText(event){
 export function groupMessagesFor(thread,actor,identity){
  const key=identity(actor);
  if(!(thread.members||[]).some(n=>identity(n)===key))return [];
- let start=-Infinity;
- for(const ev of thread.groupEvents||[]){
-  if((ev.joined||[]).some(n=>identity(n)===key))start=Number.isFinite(ev.idx)?ev.idx:start;
- }
- return (thread.messages||[]).filter(m=>!Number.isFinite(m.idx)||m.idx>=start);
+ const events=(thread.groupEvents||[]).filter(ev=>(ev.joined||[]).some(n=>identity(n)===key)||(ev.left||[]).some(n=>identity(n)===key)).filter(ev=>Number.isFinite(ev.idx)).sort((a,b)=>a.idx-b.idx);
+ const initial=!events.length||(events[0].left||[]).some(n=>identity(n)===key);
+ return (thread.messages||[]).filter(m=>{
+  if(!Number.isFinite(m.idx))return initial;
+  let present=initial;
+  for(const ev of events){if(ev.idx>m.idx)break;if((ev.left||[]).some(n=>identity(n)===key))present=false;if((ev.joined||[]).some(n=>identity(n)===key))present=true;}
+  return present;
+ });
 }
 export function groupNotesPrompt(group,event=null){
  const parts=[];

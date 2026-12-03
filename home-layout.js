@@ -271,14 +271,15 @@ export function enhancePhoneHome(screen,api){
     const templates=new Map();existing.querySelectorAll('.gp-app[data-app]').forEach(e=>templates.set(canonical(e.dataset.app),e.cloneNode(true)));
     const h=layout(templates);existing.className='gp-home gp-home-os';
     const home=existing;
-    let pageModels=[];
+    let pageModels=[],pageMarkup=new Map();
     function resizeGrid(){home.style.setProperty('--gp-home-cell',Math.max(40,(home.clientWidth-34)/4)+'px');}
     if(globalThis.ResizeObserver){const observer=new ResizeObserver(resizeGrid);observer.observe(home);signal.addEventListener('abort',()=>observer.disconnect(),{once:true});}
-    function gridMarkup(page){return withCachedPhoneScan(()=>page.items.map(e=>gridItem(e,templates)).join(''));}
+    function gridMarkup(page){if(!pageMarkup.has(page))pageMarkup.set(page,withCachedPhoneScan(()=>page.items.map(e=>gridItem(e,templates)).join('')));return pageMarkup.get(page);}
     function repaint(){
-        const all=pageModels=pages(h,templates);
+        const all=pageModels=pages(h,templates);pageMarkup=new Map();
         if(state.jumpWidget){const index=all.findIndex(page=>page.widgets.some(w=>w.id===state.jumpWidget));if(index>=0)state.page=index;state.jumpWidget='';}
         state.page=Math.max(0,Math.min(state.page,all.length-1));const page=all[state.page],openFolder=h.entries.find(e=>e.id===state.folder&&e.type==='folder');
+        if(!state.editing){for(const i of [state.page-1,state.page,state.page+1])if(all[i])gridMarkup(all[i]);}
         home.classList.toggle('gp-home-editing',state.editing);home.classList.toggle('gp-home-with-widgets',page.widgets.length>0);
         home.innerHTML='<div class="gp-home-tools">'+homeTools()+'</div><div class="gp-home-heading">'+clock+date+'</div><div class="gp-home-stage"><div class="gp-home-grid gp-home-mixed-grid">'+gridMarkup(page)+
             (state.editing?page.cells.map((used,cell)=>used?'':'<div class="gp-home-empty-slot" data-home-blank="'+cell+'" data-home-row="'+Math.floor(cell/4)+'" data-home-col="'+(cell%4)+'" style="grid-column:'+(cell%4+1)+';grid-row:'+(Math.floor(cell/4)+1)+'"></div>').join(''):'')+
@@ -347,7 +348,7 @@ export function enhancePhoneHome(screen,api){
     function showPageDrag(dx,target){
         const stage=home.querySelector('.gp-home-stage'),grid=stage?.querySelector('.gp-home-grid:not(.gp-page-preview)');
         if(!grid||!stage)return;
-        const width=Math.max(1,stage.clientWidth),direction=dx<0?-1:1;
+        const width=pageMotion?.width||Math.max(1,stage.clientWidth),direction=dx<0?-1:1;
         const next=target??state.page-direction,valid=next>=0&&next<pageModels.length;
         if(pageMotion&&(pageMotion.next!==next||pageMotion.grid!==grid))clearPageMotion();
         if(!pageMotion){
@@ -382,7 +383,7 @@ export function enhancePhoneHome(screen,api){
         const distance=Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y);
         if(!gesture.armed){
             const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
-            if(distance>8){clearTimeout(gesture.timer);gesture.moved=true;}
+            if(distance>5){clearTimeout(gesture.timer);gesture.moved=true;}
             if(!gesture.axis){gesture.axis=swipeAxis(dx,dy);if(gesture.axis==='x'&&gesture.canSwipe){try{screen.setPointerCapture(gesture.pointerId);}catch{}}}
             if(gesture.axis==='x'&&gesture.canSwipe){e.preventDefault();showPageDrag(dx);}
             return;
@@ -414,6 +415,7 @@ export function enhancePhoneHome(screen,api){
             state.suppress=Date.now()+180;
         }else if(!g.armed&&g.axis==='x'&&g.canSwipe){
             const dx=e.clientX-g.x,dy=e.clientY-g.y,next=state.page+(dx<0?1:-1);
+            if(!pageMotion)showPageDrag(dx,next);
             const commit=!!pageMotion?.valid&&next===pageMotion.next&&swipeAccepted(dx,dy,performance.now()-g.at,pageMotion.width);
             state.suppress=Date.now()+350;gesture=null;
             finishPageDrag(next,commit);return;

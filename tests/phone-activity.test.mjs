@@ -27,3 +27,7 @@ test('membership uses canonical identity and latest join',()=>{
  assert.deepEqual(membershipChange(['Aang'],['aang','Sora'],identity),{joined:['Sora'],left:[]});
  assert.equal(groupMessagesFor(group,'AANG',identity).length,1);assert.equal(groupMessagesFor(group,'Zuko',identity).length,0);
 });
+
+test('reinvited member remembers their earlier membership, not messages during absence',()=>{
+ const t={members:['Aang'],groupEvents:[{idx:2,left:['Aang']},{idx:5,joined:['Aang']}],messages:[{idx:1},{idx:3},{idx:6}]};assert.deepEqual(groupMessagesFor(t,'Aang',identity).map(m=>m.idx),[1,6]);
+});

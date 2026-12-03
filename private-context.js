@@ -6,6 +6,7 @@ import { messageForward } from './message-forward.js';
 // conversation is supplied separately, including only attached forward excerpts.
 export function publicRoleplayMessage(message) {
     const text = getPhoneMessageText(message);
+    if(message?.extra?.glassphoneMarkedSms?.rows?.length)return false;
     return !/<!--\s*tel:(?:priv\b|out:|sms:|sent:|igdm:)|\[(?:СМС|SMS|Голосовое|Voice)\s*(?:→|в\s+чат|to\s+chat)/i.test(text);
 }
 
@@ -18,6 +19,7 @@ export function privateRoleplayText(message) {
     if (/<!--\s*tel:(?:log|priv)\s*-->/i.test(source)) return '';
     if (/^\s*\[(?:СМС|SMS|Голосовое|Voice)\s*(?:→|в\s+чат|to\s+chat)/i.test(source.replace(/<!--[\s\S]*?-->/g, ''))) return '';
     const privateTexts = new Set();
+    for(const row of message.extra?.glassphoneMarkedSms?.rows||[]){if(row.text)privateTexts.add(String(row.text).trim());if(row.photoDesc)privateTexts.add(String(row.photoDesc).trim());}
     for (const hit of source.matchAll(/<!--\s*tel:(out|sms|igdm):(\{[\s\S]*?\})\s*-->/gi)) {
         let data;
         try { data = parsePhoneJson(hit[2]); } catch { continue; }

@@ -87,7 +87,7 @@ import { renderPhoneBrowser, renderPhoneMaps } from './web-ui.js';
 import { enhancePhoneHome, homeInteractionBusy, disposePhoneHome } from './home-layout.js';
 import { bindLockSwipe } from './phone-gestures.js';
 import { applySettingsPalette } from './settings-palette.js';
-import { withCachedPhoneScan } from './state.js';
+import { withCachedPhoneScan,withPhoneReadBatch } from './state.js';
 import { PHONE_APPS } from './phone-apps.js';
 import { appearanceSettings, saveAppearance, perChatAppearanceEnabled, setPerChatAppearance, exportAppearance, importAppearance, iconFromFile, applyHomeIconImages } from './appearance-profiles.js';
 import { renderPhoneBook, callBadge, stopPhoneCallTimer, startPhoneCall } from './calls.js';
@@ -775,12 +775,13 @@ function queuePhoneOpenSync(){
     const epoch=++phoneOpenEpoch,owner=getMeta();
     const valid=()=>epoch===phoneOpenEpoch&&isPhoneOpen()&&getMeta()===owner;
     const busy=()=>homeInteractionBusy()||!!document.querySelector('#gp-lock[data-gp-gesturing]');
+    // RP event handlers already harvest the history. Never repeat the entire
+    // history scan while the user is trying to unlock or swipe the launcher.
     const jobs=[
-        ()=>{if(syncMarkedRoleplaySms({force:true}))saveChatConditional().catch(e=>console.warn('[GlassPhone] marked SMS save:',e));scanChat();},
-        ()=>harvestSocialTags(),()=>harvestChannelTags(),
-        ()=>{notifyDeliveries();notifyBankReminders();},
-        ()=>{updateFabBadge();if(['lock','home','list','thread'].includes(currentScreen))render();},
-        ()=>{void syncPhoneStoryClock();}
+        ()=>{const changed=withPhoneReadBatch(()=>syncMarkedRoleplaySms({force:true}));
+            if(changed)saveChatConditional().catch(e=>console.warn('[GlassPhone] marked SMS save:',e));
+            if(changed&&['list','thread'].includes(currentScreen))render();},
+        ()=>{if(getSettings().storyClockMode==='ai'){void storyClockSync.sync().catch(e=>console.warn('[GlassPhone] clock sync',e));}else tickClock();}
     ];
     function next(){
         if(!valid()||!jobs.length)return;
@@ -792,9 +793,10 @@ function queuePhoneOpenSync(){
         if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:800});else setTimeout(run,32);
     }
     // Give the browser a paint and the user a chance to unlock before parsing.
-    requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(next,220)));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(next,450)));
 }
-export function openPhone(threadKey = null) {
+export function openPhone(threadKey = null){return withPhoneReadBatch(()=>openPhoneBatched(threadKey));}
+function openPhoneBatched(threadKey) {
     syncPhoneViewOwner();
     createPhone();
     applySkin();
@@ -811,7 +813,7 @@ export function openPhone(threadKey = null) {
         if (currentScreen !== 'lock') lastUnlockedScreen = currentScreen;
         currentScreen = 'lock';
     } else if (currentScreen === 'lock') {
-        currentScreen = lastUnlockedScreen;
+        currentScreen = 'home';
     }
     render();
     tickClock();
@@ -866,7 +868,11 @@ function togglePhone() {
     else openPhone();
 }
 
-function tickClock() {
+function tickClock(){
+    if(homeInteractionBusy()||document.querySelector('#gp-lock[data-gp-gesturing]'))return;
+    return withPhoneReadBatch(tickClockBatched);
+}
+function tickClockBatched() {
     const rpDt = getRpDateTime();
     const syncing=getSettings().storyClockMode==='ai'&&storyClockSync.status().busy;
     const el = document.getElementById('gp-clock');
@@ -896,7 +902,8 @@ function tickClock() {
 const BLEED_SCREENS = new Set(['appstore','discord', 'dchannel', 'twitch', 'stream', 'mystream', 'igstory', 'ig', 'igview', 'ignew', 'ignewstory', 'igdms', 'igdm', 'igactivity', 'lock', 'browser', 'maps', 'phone', 'contacts', 'thread', 'bank', 'banktx', 'bankloan', 'bankmortgage', 'bankrec', 'chans', 'shop', 'shopcat']);
 
 let launcherRefreshPending=false;
-export function render() {
+export function render(){return withPhoneReadBatch(renderBatched);}
+function renderBatched() {
     const screen = document.getElementById('gp-screen');
     if (!screen || !isPhoneOpen()) return;
     syncPhoneViewOwner();
@@ -904,6 +911,7 @@ export function render() {
     const app = currentScreen === 'thread' ? phoneAppForThread(currentThreadKey) : phoneAppId(currentScreen);
     if (!isPhoneAppInstalled(app)) currentScreen = 'appstore';
     document.getElementById('gp-phone')?.classList.toggle('gp-home-active',currentScreen==='home');
+    document.getElementById('gp-overlay')?.classList.toggle('gp-launcher-view',['lock','home'].includes(currentScreen));
     const quietIndicator = document.getElementById('gp-quiet-indicator');
     if (quietIndicator) quietIndicator.hidden = !getSettings().quietMode;
     screen.dataset.phoneView=currentScreen;
@@ -988,7 +996,7 @@ export function render() {
     applyAppSurface(screen,currentScreen);
     // Перевод отрендеренного экрана (en) / восстановление оригиналов (ru)
     try { trDom(screen); } catch (e) { /* ignore */ }
-    normalizePhoneTextNodes(document.getElementById('gp-phone'));
+    normalizePhoneTextNodes(screen);
 }
 
 const SHOP_SCREENS = new Set(['shop', 'shopcat', 'shoporders']);
@@ -998,8 +1006,11 @@ function goto(screenName) {
     if(screenName==='appearance'&&currentScreen!=='appearance')appearanceReturn=currentScreen==='settings'?'settings':'home';
     // Ушла из магазина — значит корзина собрана, пора сказать про доставку
     if (SHOP_SCREENS.has(currentScreen) && !SHOP_SCREENS.has(screenName)) flushOrderToast();
+    const leavingLauncher=['home','lock'].includes(currentScreen)&&!['home','lock'].includes(screenName);
     currentScreen = screenName;
+    if(leavingLauncher&&['list','thread'].includes(screenName)&&syncMarkedRoleplaySms({force:true}))saveChatConditional().catch(console.warn);
     render();
+    if(leavingLauncher){const owner=getMeta();requestAnimationFrame(()=>setTimeout(()=>{if(isPhoneOpen()&&getMeta()===owner&&!['home','lock'].includes(currentScreen)){notifyDeliveries();notifyBankReminders();}},0));}
 }
 
 // Сохранение позиции скролла ленты при перерисовке (innerHTML сбрасывает scrollTop,
@@ -1445,7 +1456,7 @@ function renderLock(screen) {
     const dateStr = Number.isInteger(rpDt?.year)
         ? `${DAYS[new Date(rpDt.year, rpDt.month - 1, rpDt.day).getDay()]}, ${rpDt.day} ${MONTHS[rpDt.month - 1]}`
         : tr('Дата сюжета не установлена');
-    const notes = lockNotifications();
+    const notes = lockNotifications().slice(0,6);
 
     screen.innerHTML = `
         <div class="gp-lock" id="gp-lock">
@@ -1469,7 +1480,8 @@ function renderLock(screen) {
         </div>`;
 
     applyLockAppearance(screen);
-    const unlock = () => { goto(lastUnlockedScreen); };
+    // Unlock the lightweight home view, not a long previously opened app.
+    const unlock = () => { goto('home'); };
     screen.querySelectorAll('[data-lock-note]').forEach(el => el.addEventListener('click', () => {
         const n = notes[parseInt(el.getAttribute('data-lock-note'))];
         if (n) n.go(); else unlock();

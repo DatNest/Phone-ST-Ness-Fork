@@ -119,7 +119,7 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     if(includeSms&&thread?.messages.length)blocks.push('=== PRIVATE MESSAGES WITH THIS CONTACT — forwarded excerpts do not grant access to the source chat ===\n'+sms);
     const activity=phoneActivityContext({actors:members.length?members:[original],excludeThread:medium==='sms'||includeSms?key:'',excludeDirect:medium==='direct',budget:14000});
     if(activity)blocks.push(activity);
-    if(members.length&&thread?.notes)blocks.push(groupNotesPrompt(thread));
+    if(members.length&&medium!=='sms'&&thread?.notes)blocks.push(groupNotesPrompt(thread));
     let lore='';
     try{
         const {getWorldInfoPrompt}=await import('../../../world-info.js');

@@ -1,7 +1,7 @@
 import { rpToday } from './plans.js';
 import {phoneActivityContext} from './phone-activity-context.js';
 import {archivePublicPosts} from './phone-activity-core.js';
-import {groupNotesPrompt} from './group-sms-core.js';
+import {groupNotesPrompt,groupMessagesFor} from './group-sms-core.js';
 import {runHistoryHarvester} from './history-harvest-cache.js';
 import {withPhoneReadBatch} from './state.js';
 import { profileSourcesPrompt } from './profile-source-core.js';
@@ -1699,12 +1699,15 @@ export async function generatePrivateSmsReply({ threadKey, contactName, isGroup 
     if (image && dedicatedVision && !separatePhoto) throw new Error('Не удалось описать фото выбранным профилем изображений.');
     if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) throw Object.assign(new Error('Запрос отменён'), { name: 'AbortError' });
     const thread = getThread(threadKey || contactName);
-    const turns = privateThreadTurns(messages || thread?.messages, { user: getUserName(), peer: contactName });
+    const rawMessages=messages||thread?.messages||[];
+    const turns = privateThreadTurns(rawMessages, { user: getUserName(), peer: contactName });
+    const groupViews=isGroup&&thread?.groupEvents?.length?members.map(member=>({member,knownMessages:privateThreadTurns(groupMessagesFor({...thread,messages:rawMessages},member,resolveContactKey),{user:getUserName(),peer:contactName,limit:18})})):null;
     const header = await buildPhoneConversationContext({key:threadKey || contactName,name:thread?.name || contactName,originalName:contactName},
         {medium:'sms',includeSms:false,members:isGroup?members:[],utterance:JSON.stringify(turns.at(-1) || {})});
     if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) throw Object.assign(new Error('Запрос отменён'), { name: 'AbortError' });
     const prompt = `${header}
-OWN SMS HISTORY (chronological; this is the current conversation, additional actor-scoped memories above are not shared knowledge): ${JSON.stringify(turns)}
+OWN SMS HISTORY (chronological; this is the current conversation, additional actor-scoped memories above are not shared knowledge): ${JSON.stringify(groupViews||turns)}
+${groupViews?'Each member sees only their own knownMessages list; these histories overlap but must not be shared with a member who was absent.':''}
 ${isGroup?groupNotesPrompt(thread,groupEvent):''}
 These app messages supplement the roleplay history above. Remember this participant's own story scenes and established relationship when answering. Forwarded messages disclose ONLY the excerpts in "shared.messages". Do not assume omitted lines, quote unshared wording, or read the source conversation. A plausible inference must remain an inference. Background story guides the author; each speaker only knows what they witnessed or were told.
 ${separatePhoto ? `The current photo has been analyzed by a vision model. Visible contents: ${JSON.stringify(separatePhoto)}. React to these visible details; do not invent additional contents.` : image ? 'The current photo is ATTACHED. Describe visible contents in "photo_description" and react to what you see.' : 'No current photo is attached. Keep "photo_description" empty; do not invent its contents.'}
@@ -2029,7 +2032,7 @@ export async function generateTweetFeed({refresh=false}={}) {
         ? `\n${getUserName()}'s recent tweets (characters may quote-retweet these with commentary):\n${userTweets.map(t => `- "${t.text.slice(0, 120)}"`).join('\n')}\n`
         : '';
 
-    const prompt = `${await taskHeader(`generate tweets for the Twitter-like feed on ${getUserName()}'s phone.`)}
+    const prompt = `${await taskHeader(`generate tweets for the Twitter-like feed on ${getUserName()}'s phone.`,{contactNames:plausibleCastAuthors(8)})}
 ${contactsBlock()}
 ${userTweetsBlock}
 Generate 8-12 tweets for ${getUserName()}'s timeline. Build a MIXED AU FEED. Include several distinct believable authors from the CURRENT AU cast and previously established social accounts, alongside independent local/random accounts. If relevant cast members are available, aim for roughly 3-5 posts from them across this batch; don't treat a person as the Narrator or the user. Candidate roleplay authors (not necessarily personal contacts): ${plausibleCastAuthors(10).join('; ') || 'identify from the active AU card, recent story and lorebook'}. A character can have a plausible public account without having exchanged phone numbers with the user, but do not fabricate publicity, future debuts, major events, secret identities or prior relationships. Other posts come from fresh local accounts:
@@ -2178,7 +2181,7 @@ ${uiLangLine()}`;
 export async function generateIgFeed({refresh=false}={}) {
     const owner=getMeta();
     requirePhoneApp('ig');
-    const prompt = `${await taskHeader(`generate posts for the Instagram-like feed on ${getUserName()}'s phone.`)}
+    const prompt = `${await taskHeader(`generate posts for the Instagram-like feed on ${getUserName()}'s phone.`,{contactNames:plausibleCastAuthors(8)})}
 ${contactsBlock()}
 
 Generate 5-8 Instagram posts with a VISIBLE MIX of recurring AU characters and unrelated people. Aim for around 2-4 posts by distinct current-AU characters if plausible, with the remaining posts by authentic local accounts. Candidate AU authors (not automatically contacts): ${plausibleCastAuthors(10).join('; ') || 'identify from the active AU card, recent story and lorebook'}. A character may have a social account without being a personal contact; never fabricate public knowledge of secrets, future debuts, or personal relationships with the user:
@@ -2264,7 +2267,7 @@ Format: [{"name":"...","desc":"...","author":"...","subs":8900,"posts":[{"text":
 // Личный канал знакомого: не новостная лента, а его собственный блог
 export async function generatePersonChannel(person) {
     requirePhoneApp('chans');
-    const prompt = `${await taskHeader(`invent the personal channel that ${person} keeps on their phone (Telegram-style).`)}
+    const prompt = `${await taskHeader(`invent the personal channel that ${person} keeps on their phone (Telegram-style).`,{contactNames:[person]})}
 ${person} is someone ${getUserName()} knows personally. This is NOT a news outlet and NOT a media project — it is their own channel: what THIS person would broadcast about their life, work, obsessions and moods, in their own voice, with their own habits of writing (length, punctuation, humour or the lack of it).
 Give it: "name" — how they themselves called the channel (their wording: a nickname, an in-joke, a flat statement), "desc" — one line under the title, "subs" — how many people read it, a believable NUMBER for a private person (dozens to a few thousand, more only if they are locally famous), "posts" — 3-4 recent entries, tied to the current moment of the roleplay where it makes sense. A post may carry "photo": one sentence of what the picture shows, or "" for a text-only one.
 ${uiLangLine()}
@@ -2276,7 +2279,7 @@ Format: [{"name":"...","desc":"...","subs":320,"posts":[{"text":"...","photo":""
 
 export async function generateChannelPosts(channel, existing = []) {
     requirePhoneApp('chans');
-    const prompt = `${await taskHeader(`write new posts for the channel «${channel.name}» on ${getUserName()}'s phone.`)}
+    const prompt = `${await taskHeader(`write new posts for the channel «${channel.name}» on ${getUserName()}'s phone.`,{contactNames:channel.author?[channel.author]:[]})}
 Channel: «${channel.name}»${channel.desc ? ` — ${channel.desc}` : ''}${channel.author ? `, run by ${channel.author}` : ''}, ${channel.subs} subscribers.
 ${existing.length ? `Its latest posts (continue the tone, do NOT repeat):\n${existing.slice(0, 5).map(x => `- ${x}`).join('\n')}` : ''}
 Write 2-4 new posts as this channel would publish them right now — tied to the current moment of the roleplay if it is relevant to them. Keep them short and concrete. "photo" — one sentence of what the picture shows, or "" for text-only.

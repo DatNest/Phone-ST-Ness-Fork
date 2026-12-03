@@ -6009,3 +6009,19 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone#gp-phone .gp-inputbar:not(.gp-insta-comment-footer .gp-inputbar)>#gp-input{background:var(--gp-settings-field,var(--gp-glass-strong))!important;color:var(--gp-settings-fg,var(--gp-text))!important;border:1px solid var(--gp-settings-border,var(--gp-border-soft))!important;border-radius:20px!important;box-shadow:none!important;text-shadow:none!important;font-family:inherit!important;min-width:0;color-scheme:var(--gp-settings-scheme,normal)}
 #gp-phone#gp-phone .gp-inputbar:not(.gp-insta-comment-footer .gp-inputbar)>#gp-input::placeholder{color:var(--gp-settings-muted,var(--gp-text-dim))!important;opacity:1!important}
 #gp-phone#gp-phone .gp-inputbar:not(.gp-insta-comment-footer .gp-inputbar)>#gp-input:focus{border-color:var(--gp-settings-fg,var(--gp-text))!important;outline:none!important;box-shadow:none!important}
+
+/* Fast launcher: keep wallpaper and theme colors, avoid nested GPU backdrop
+ filters and entrance animations on the moving views. */
+#gp-overlay.gp-launcher-view,#gp-overlay.gp-launcher-view #gp-phone{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important}
+#gp-overlay.gp-launcher-view #gp-phone{background-color:var(--gp-settings-bg,var(--gp-home-sheet-bg,#26232a))!important}
+#gp-overlay.gp-launcher-view #gp-phone :is(.gp-lock-note,.gp-app-icon,.gp-home-dock,.gp-home-widget,.gp-home-heading,.gp-lock-bottom){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#gp-overlay.gp-launcher-view #gp-phone :is(.gp-lock-note,.gp-lock-hint,.gp-home-grid){animation:none!important}
+#gp-phone #gp-lock,#gp-phone #gp-lock *{touch-action:none!important}
+#gp-phone .gp-home-stage,#gp-phone .gp-home-stage>.gp-home-grid{touch-action:pan-y!important}
+#gp-phone .gp-home-stage>.gp-home-grid{contain:layout paint style;}
+#gp-phone .gp-lock-notes{overflow:hidden!important}
+#gp-phone .gp-group-event{display:flex;justify-content:center;text-align:center;padding:8px 12px;color:var(--gp-text);font:500 12px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
+#gp-phone .gp-group-event>span{padding:7px 12px;border:1px solid var(--gp-border-soft);border-radius:16px;background:var(--gp-glass-strong);max-width:90%}
+#gp-phone .gp-profile-surface .gp-group-composer{display:grid;gap:12px;padding:12px 0}
+#gp-phone .gp-profile-surface .gp-group-composer>label,#gp-phone .gp-profile-surface #gp-group-notes{display:grid;gap:7px;width:100%;min-width:0}
+#gp-phone .gp-profile-surface .gp-group-composer .gp-group-existing{max-height:220px;overflow:auto}

@@ -757,7 +757,7 @@ export function syncMarkedRoleplaySms({force=false,limit=2}={}){
     const settings=getSettings(),cfg=smsMarkerConfig(getRpMarkerSettings().rpSmsMarkers);
     if(!cfg.enabled||!isPhoneAppInstalled('list')||settings.quietMode)return 0;
     const chat=SillyTavern.getContext()?.chat||[],external=settings.externalBlocks!==false;
-    const {count,picked}=recentSmsPosts(chat,m=>isAppJournal(m)||isPhoneOnlyClockMessage(m),force?limit:2);
+    const {count,picked}=recentSmsPosts(chat,m=>isAppJournal(m)||isPhoneOnlyClockMessage(m),force?limit:2,!force&&cfg.every===2);
     if(!force&&count%cfg.every!==0)return 0;
     try{compileSmsTemplate(cfg.template);}catch{return 0;}
     let changed=0;
@@ -796,7 +796,7 @@ function chatSignature() {
 }
 
 let _scanCache = null, _scanSig = null, _scanOwner=null, _scanChatRef=null;
-const lastPhoneScans=new WeakMap();let cachedPhoneView=0;
+const lastPhoneScans=new WeakMap(),emptyPhoneScan={contacts:new Map(),threads:new Map()};let cachedPhoneView=0;
 // Launcher/lock badges may use the last valid scan while idle refresh is queued.
 // Real app operations still use the authoritative synchronous reader.
 export function withPhoneReadBatch(fn){
@@ -1245,7 +1245,7 @@ export function getRpDateTime() {
 // messages: {dir:'in'|'out', text, idx, time}
 export function scanChat() {
     const owner=getMeta(),chat=SillyTavern.getContext()?.chat;
-    if(cachedPhoneView)return lastPhoneScans.get(owner)||{contacts:new Map(),threads:new Map()};
+    if(cachedPhoneView)return lastPhoneScans.get(owner)||emptyPhoneScan;
     const sig=chatSignature();
     if(_scanOwner===owner&&_scanChatRef===chat&&_scanSig===sig&&_scanCache)return _scanCache;
     const oldSettings=activeScanSettings,oldMeta=activeScanMeta,oldIdentities=activeScanIdentities;
@@ -1641,9 +1641,12 @@ function scanChatUncached() {
 }
 
 // ── Список для экрана «Сообщения»: контакты + треды, отсортированы по свежести ──
-export function getThreadList() {
-    const { contacts, threads } = scanChat();
-    const meta = getMeta();
+const threadListMemo=new WeakMap();
+export function getThreadList(){return withPhoneReadBatch(getThreadListBatched);}
+function getThreadListBatched() {
+    const result=scanChat(),{contacts,threads}=result;
+    const meta=getMeta(),old=threadListMemo.get(meta);
+    if(old?.result===result&&old.version===_metaVersion)return old.list;
     const list = [];
     const keys = new Set([...contacts.keys(), ...threads.keys()]);
     // Группы из метаданных — даже пустые (только что созданные)
@@ -1689,6 +1692,7 @@ export function getThreadList() {
         });
     }
     list.sort((a, b) => b.lastIdx - a.lastIdx);
+    threadListMemo.set(meta,{result,version:_metaVersion,list});
     return list;
 }
 
@@ -1716,7 +1720,8 @@ export function markRead(key) {
     const cursor = last ? (last.eventId || `${last.idx}:${last.tagStart || 0}`) : 0;
     if ((meta.lastRead[key] || 0) !== cursor) {
         meta.lastRead[key] = cursor;
-        saveMeta();
+        threadListMemo.delete(meta);
+        try{saveMetadataDebounced();}catch(e){console.warn('[GlassPhone] read cursor save',e);}
     }
 }
 
