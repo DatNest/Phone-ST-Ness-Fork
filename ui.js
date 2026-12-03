@@ -42,7 +42,7 @@ import { sendMessageAsUser, saveSettingsDebounced, saveChatConditional, user_ava
 import { saveBase64AsFile } from '../../../utils.js';
 import {
     getSettings, getThreadList, getThread, markRead, addManualContact, hideContact,
-    randomNumber, getTotalUnread, fmtTime, getRpDateTime, invalidateStoryClockCache, keyOf, getHiddenMessageIndexes, resolveContactKey, contactOriginalName,
+    randomNumber, getTotalUnread, fmtTime, getRpDateTime, syncMarkedRoleplaySms, updateMarkedSmsAttachment, invalidateStoryClockCache, keyOf, getHiddenMessageIndexes, resolveContactKey, contactOriginalName,
     addGroup, delGroup, updateGroupMembers, renameContact, banAccount,
     isSmsBlocked, blockSmsContact, unblockSmsContact, saveMeta, invalidateChatCache, getMeta, getPhoneMessageText, phoneActivityAllowed, scanChat,
 } from './state.js';
@@ -769,6 +769,7 @@ export async function syncPhoneStoryClock(options={}){
 export function openPhone(threadKey = null) {
     syncPhoneViewOwner();
     invalidateChatCache();
+    if(syncMarkedRoleplaySms({force:true}))saveChatConditional().catch(e=>console.warn('[GlassPhone] marked SMS save:',e));
     scanChat(); // Re-read RP prose messages on EVERY open, including lock screen.
     // Read explicit and prose RP social evidence into existing app feeds.
     // This does not inject RP instructions, invent posts or duplicate messages.
@@ -2096,7 +2097,7 @@ function renderList(screen) {
         const preview = t.last
             ? `${senderPrefix}${esc(lastText.slice(0, 60))}`
             : '<span class="gp-prev-empty">Нет сообщений — напиши первым</span>';
-        const time = t.last && t.last.time ? fmtTime(t.last.time) : '';
+        const time = t.last?.rpTime || (t.last?.time ? fmtTime(t.last.time) : '');
         const ava = t.isGroup
             ? `<div class="gp-avatar gp-avatar-group">${ic('fa-users')}</div>`
             : avatarHtml(t.name, getContactAvatar(t.key));
@@ -2149,6 +2150,7 @@ function renderList(screen) {
 // После записи позиции соседних тегов устаревают — но render() пересканирует чат.
 async function rewriteSmsTag(m, t, mutate) {
     try {
+        if(m.rpMarked){if(!updateMarkedSmsAttachment(m,mutate))return false;await saveChatConditional();return true;}
         const ctx = SillyTavern.getContext();
         const chatMsg = ctx?.chat?.[m.idx];
         if (!chatMsg) { logFail('перезапись тега', `нет сообщения #${m.idx}`); return false; }
@@ -2260,7 +2262,7 @@ function renderThread(screen) {
                 bubbles += `<div class="gp-day"><span>${label}</span></div>`;
             }
         }
-        const tm = m.time ? fmtTime(m.time) : '';
+        const tm = m.rpTime || (m.time ? fmtTime(m.time) : '');
         // Фото в смс: реальное (юзер приложила) или заглушка с описанием (ММС от персонажа)
         let media = '';
         if (m.img) {
@@ -2596,6 +2598,7 @@ function renderThread(screen) {
             // от этого зависит и реф, и кто в кадре
             const mine = m.dir === 'out';
             const author = mine ? getUserName() : (m.from || t.name);
+            const owner=getMeta();
             const src = await generatePostImage(
                 { imgDesc: m.photoDesc, author, ak: mine ? 'user' : `contact:${keyOf(author)}`, kind: 'ig', mms: !mine },
                 (status) => {
@@ -2608,6 +2611,7 @@ function renderThread(screen) {
             // (Раньше здесь была своя копия логики, резавшая по индексам —
             // а они посчитаны по stripThink-версии и съезжают, если модель
             // писала в <think>: картинка генерилась, но молча терялась.)
+            if(getMeta()!==owner)return;
             const saved = await rewriteSmsTag(m, t, (j) => { j.img = src; });
             if (saved) {
                 m.img = src;              // мгновенно, до пересканирования

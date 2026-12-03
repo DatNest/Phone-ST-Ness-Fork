@@ -1,9 +1,10 @@
 import { registerPhoneSettings } from './phone-settings.js';
 import { clockPostCount } from './story-clock-sync.js';
+import { smsMarkerConfig,compileSmsTemplate,parseMarkedSms } from './rp-sms-markers.js';
 import { normalizePhoneTokenLimit } from './clock-token-limit.js';
 
 import { eventSource, event_types, saveSettingsDebounced, saveChatConditional } from '../../../../script.js';
-import { getSettings, getMeta, saveMeta, GP_VERSION, invalidateChatCache, invalidateStoryClockCache, getRpDateTime, factoryReset, wipePhoneTraces, captureRoleplayOutgoing, setPhoneQuietMode } from './state.js';
+import { getSettings, getMeta, saveMeta, GP_VERSION, invalidateChatCache, invalidateStoryClockCache, getRpDateTime, factoryReset, wipePhoneTraces, captureRoleplayOutgoing, syncMarkedRoleplaySms, setPhoneQuietMode } from './state.js';
 import { updatePhoneInjection } from './prompts.js';
 import { syncPhoneStoryClock, cancelStoryClockSync, refreshStoryClockStatus, initUI, checkNewIncoming, resetIncomingCounters, updateFabBadge, render, isPhoneOpen, closePhone, applySkin, applyWallpaper, applyChatHiding, toast, notifyBankReminders, notifyDeliveries, deliverScamSms } from './ui.js';
 import { harvestSocialTags, setUserHandle, getUserHandle, listIigProfiles, listIigStyles, listImageBuckets, currentExtModel, stripFakeJournal } from './social.js';
@@ -96,6 +97,16 @@ function setupSettingsPanel() {
                     <div class="gp-settings-control-row"><button type="button" class="menu_button" id="gp-set-story-clock-refresh"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Обновить время и дату</button></div>
                     <small id="gp-story-clock-status" class="gp-settings-wide" aria-live="polite"></small>
                 </div>
+                <details class="gp-settings-wide gp-story-clock-settings"><summary>SMS из меток в RP</summary>
+                    <label class="gp-settings-field"><span><input type="checkbox" id="gp-set-sms-marker-enabled"> Читать оформленные сообщения без ИИ</span></label>
+                    <label class="gp-settings-field"><span>Проверять</span><select id="gp-set-sms-marker-every" class="text_pole"><option value="1">После каждого RP-поста</option><option value="2">После каждого второго RP-поста</option></select></label>
+                    <small>Читаются последние два RP-поста и при каждом открытии телефона. Старые распознанные сообщения сохраняются. Метки должны обозначать переписку именно на телефоне персоны, не чужой чат.</small>
+                    <label class="gp-settings-field"><span>Начало блока</span><input id="gp-set-sms-marker-start" class="text_pole" maxlength="512" spellcheck="false"></label>
+                    <label class="gp-settings-field"><span>Конец блока</span><input id="gp-set-sms-marker-end" class="text_pole" maxlength="512" spellcheck="false"></label>
+                    <label class="gp-settings-field"><span>Шаблон сообщения</span><input id="gp-set-sms-marker-template" class="text_pole" maxlength="512" spellcheck="false"><small>{time} — время, {name} — отправитель, {text} — содержимое, {to} — адресат (необязательно). Поддерживаются Markdown, HTML, буквальные метки и \\n.</small></label>
+                    <small>Пример: &gt; ***18:10 | ААНГ:*** [Фото: кружка на столе]. Фото становится вложением с кнопкой генерации.</small>
+                    <button type="button" class="menu_button" id="gp-set-sms-marker-test">Проверить и прочитать последние посты</button><small id="gp-sms-marker-status" aria-live="polite"></small>
+                </details>
                 <label class="gp-settings-field"><span>Твой ник (@)</span><input type="text" id="gp-set-handle" class="text_pole" maxlength="21" placeholder="авто из имени"></label>
                 <label class="gp-settings-field"><span>Узнать автора анонимки</span><input type="number" id="gp-set-anonprice" class="text_pole gp-settings-number" min="0" step="100" value="${Number(s.anonRevealPrice) || 2500}"><small>цена первого имени, дальше растёт</small></label>
                 <div class="gp-settings-checks gp-settings-wide">
@@ -574,6 +585,22 @@ function setupSettingsPanel() {
         }).on('change',()=>{if(getSettings().storyClockMode==='markers')void syncPhoneStoryClock();});
     }
     showClockMode();
+    const markerFields={start:'gp-set-sms-marker-start',end:'gp-set-sms-marker-end',template:'gp-set-sms-marker-template',every:'gp-set-sms-marker-every'};
+    const markerConfig=smsMarkerConfig(getSettings().rpSmsMarkers);
+    $('#gp-set-sms-marker-enabled').prop('checked',markerConfig.enabled);
+    for(const [key,id] of Object.entries(markerFields))$('#'+id).val(markerConfig[key]);
+    const saveSmsMarkerConfig=()=>{
+        const cfg=smsMarkerConfig({enabled:$('#gp-set-sms-marker-enabled').prop('checked'),...Object.fromEntries(Object.entries(markerFields).map(([key,id])=>[key,$('#'+id).val()]))});
+        getSettings().rpSmsMarkers=cfg;saveSettingsDebounced();
+        const status=$('#gp-sms-marker-status');
+        try{compileSmsTemplate(cfg.template);if(!cfg.start||!cfg.end||cfg.start===cfg.end)throw Error('Укажи разные непустые границы блока.');
+            const n=syncMarkedRoleplaySms({force:true});if(n)saveChatConditional().catch(console.warn);
+            invalidateChatCache();checkNewIncoming({silent:true});if(isPhoneOpen())render();
+            status.text(cfg.enabled?'Метки сохранены. Последние два поста проверены.':'Чтение меток выключено.');
+        }catch(e){status.text(String(e.message||e));}
+    };
+    $('#gp-set-sms-marker-enabled,#gp-set-sms-marker-every,#gp-set-sms-marker-start,#gp-set-sms-marker-end,#gp-set-sms-marker-template').on('change',saveSmsMarkerConfig);
+    $('#gp-set-sms-marker-test').on('click',saveSmsMarkerConfig);
     $('#gp-set-clock-post-count').on('change',function(){
         const count=clockPostCount(this.value);
         this.value=String(count);
@@ -693,6 +720,8 @@ jQuery(async () => {
         const onNewMessage = () => {
             if (!getSettings().isEnabled) return;
             invalidateChatCache();
+            if(syncMarkedRoleplaySms())saveChatConditional().catch(console.warn);
+            refreshStoryClockStatus();
             if (captureRoleplayOutgoing()) saveChatConditional().catch(error => console.warn('[GlassPhone] save RP SMS failed:', error));
             // Модель могла скопировать формат журнальной строки себе в пост —
             // убираем, пока телефон не спрятал весь ответ
@@ -759,6 +788,8 @@ jQuery(async () => {
         }
         eventSource.on(event_types.MESSAGE_SENT, () => {
             if (!getSettings().isEnabled) return;
+            if(syncMarkedRoleplaySms())saveChatConditional().catch(console.warn);
+            refreshStoryClockStatus();
             updatePhoneInjection();
             applyChatHiding();
             if (isPhoneOpen()) render();
@@ -774,6 +805,8 @@ jQuery(async () => {
         const onEdit = () => {
             if (!getSettings().isEnabled) return;
             invalidateChatCache();
+            if(syncMarkedRoleplaySms())saveChatConditional().catch(console.warn);
+            refreshStoryClockStatus();
             if (captureRoleplayOutgoing()) saveChatConditional().catch(error => console.warn('[GlassPhone] save RP SMS failed:', error));
             try { harvestSocialTags(); } catch (e) { /* ignore */ }
             try { harvestChannelTags(); harvestAnonTags(); harvestAnonBust(); } catch (e) { /* ignore */ }

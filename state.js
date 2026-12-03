@@ -1,4 +1,5 @@
 import { readLocalStoryClock } from './story-clock-markers.js';
+import { defaultSmsMarkers,smsMarkerConfig,markedSmsSnapshot,buildMarkedSmsSnapshot,recentSmsPosts,compileSmsTemplate } from './rp-sms-markers.js';
 import { smsReactions } from './sms-reactions.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { PHONE_APPS, phoneAppId, phoneAppInstalled, phoneTagApp } from './phone-apps.js';
@@ -16,7 +17,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.28';
+export const GP_VERSION = '2.60.0-ness.29';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -37,6 +38,7 @@ const defaultSettings = () => ({
     // модели — скрывается только отображение; телефон это единственное «окно» в смс)
     hideSmsInChat: true,
     captureRoleplaySms: true,
+    rpSmsMarkers: {...defaultSmsMarkers},
     // Профиль подключения для генерации соцсетей ('' = текущий API через generateRaw,
     // изолированно от пресета). Отдельный профиль дополнительно включает вижн.
     socialProfileId: '',
@@ -712,6 +714,32 @@ export function getRoleplaySmsOptions() {
     };
 }
 
+export function syncMarkedRoleplaySms({force=false}={}){
+    const settings=getSettings(),cfg=smsMarkerConfig(settings.rpSmsMarkers);
+    if(!cfg.enabled||!isPhoneAppInstalled('list')||settings.quietMode)return 0;
+    const chat=SillyTavern.getContext()?.chat||[],external=settings.externalBlocks!==false;
+    const {count,picked}=recentSmsPosts(chat,m=>isAppJournal(m)||isPhoneOnlyClockMessage(m));
+    if(!force&&count%cfg.every!==0)return 0;
+    try{compileSmsTemplate(cfg.template);}catch{return 0;}
+    let changed=0;
+    for(const {message,index} of picked){
+        if(!message.is_user&&wasPhoneQuietAt(index))continue;
+        const old=message.extra?.glassphoneMarkedSms,next=buildMarkedSmsSnapshot(message,cfg,external);
+        if(old===next)continue;
+        message.extra||={};message.extra.glassphoneMarkedSms=next;
+        const swipeExtra=message.swipe_info?.[message.swipe_id]?.extra;
+        if(swipeExtra)swipeExtra.glassphoneMarkedSms=next;
+        changed++;
+    }
+    if(changed)invalidateChatCache();
+    return changed;
+}
+export function updateMarkedSmsAttachment(entry,mutate){
+    const message=SillyTavern.getContext()?.chat?.[entry.idx],snapshot=markedSmsSnapshot(message,getSettings().externalBlocks!==false);
+    const row=snapshot?.rows.find(r=>r.id===entry.rpMarkerId);
+    if(!row)return false;
+    mutate(row);invalidateChatCache();return true;
+}
 export function captureRoleplayOutgoing() {
     if (!isPhoneAppInstalled('list') || getSettings().quietMode || getSettings().captureRoleplaySms === false) return 0;
     const count = captureRoleplaySms(SillyTavern.getContext().chat || [], getPhoneMessageText, getRoleplaySmsOptions());
@@ -1357,6 +1385,39 @@ function scanChatUncached() {
             }
         }
 
+        // Explicit user-configured SMS markup: cached on the actual source post,
+        // never inserted into visible RP text. Old imports remain after the scan window moves.
+        if(!isAppJournal(msg)&&!isPhoneOnlyClockMessage(msg)&&!(!msg.is_user&&wasPhoneQuietAt(i))){
+            const snapshot=markedSmsSnapshot(msg,getSettings().externalBlocks!==false);
+            for(const row of snapshot?.rows||[]){
+                const fromUser=isUserName(row.name);
+                if(fromUser&&!msg.is_user)continue;
+                if(row.to&&!fromUser&&!isUserName(row.to))continue;
+                const peer=fromUser?(row.to||(!getMeta().narratorMode?SillyTavern.getContext()?.name2:'')):row.name;
+                if(!peer||isUserName(peer)||/^(?:narrator|нарратор|рассказчик|повествователь)$/iu.test(peer))continue;
+                const key=resolveContactKey(peer),dir=fromUser?'out':'in';
+                if(dir==='in'&&wasSmsBlockedAt(key,i))continue;
+                const eventId=i+':'+(10000000+row.offset);
+                if(getMeta().rpSmsHidden[eventId])continue;
+                const existing=threads.get(key)?.messages.find(x=>x.idx===i&&x.dir===dir&&!x.rpMarked&&(
+                    row.text&&normalizeSocialText(x.text)===normalizeSocialText(row.text)||
+                    row.photoDesc&&(normalizeSocialText(x.photoDesc)===normalizeSocialText(row.photoDesc)||normalizeSocialText(x.text)===normalizeSocialText('[Фото: '+row.photoDesc+']'))
+                ));
+                const markedTime=time?new Date(time.getTime()):null;
+                if(markedTime){const [h,m]=row.time.split(':').map(Number);markedTime.setHours(h,m,0,0);}
+                if(existing){
+                    existing.rpTime=row.time;if(markedTime)existing.time=markedTime;
+                    if(row.photoDesc&&!existing.photoDesc){existing.photoDesc=row.photoDesc;if(!row.text)existing.text='';}
+                    continue;
+                }
+                pushMsg(peer,{dir,text:row.text,idx:i,time:markedTime,rpTime:row.time,from:dir==='in'?peer:undefined,
+                    tagStart:10000000+row.offset,eventId,rpInferred:true,rpMarked:true,rpMarkerId:row.id,
+                    photoDesc:row.photoDesc||undefined,img:row.img||undefined,
+                    reactions:smsReactions(Array.isArray(getMeta().rpSmsReactions[eventId])?{reactions:getMeta().rpSmsReactions[eventId]}:{react:getMeta().rpSmsReactions[eventId]})});
+                addContact(peer,'','rp-sms-marker',true);
+            }
+        }
+
         // RP prose SMS: scan on demand, without injecting instructions or
         // writing tags into the story. This is the SAME thread/contact store as
         // phone-generated tags; no second persistence or parallel SMS database.
@@ -1483,6 +1544,7 @@ function scanChatUncached() {
             const normalized=normalizeSocialText(entry.text);
             const doubled=unique.some(previous => {
                 if(previous.dir!==entry.dir) return false;
+                if(previous.rpMarked&&entry.rpMarked)return previous.eventId===entry.eventId;
                 if(!previous.rpInferred && !entry.rpInferred && previous.eventId !== entry.eventId) return false;
                 if(Boolean(previous.voice)!==Boolean(entry.voice)
                    || Boolean(previous.img)!==Boolean(entry.img)
