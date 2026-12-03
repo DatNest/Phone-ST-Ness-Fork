@@ -5931,3 +5931,7 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone#gp-phone .gp-profile-surface [data-ps-status].is-error{font-weight:600!important}
 #gp-phone#gp-phone .gp-profile-surface [data-account-error]:empty,#gp-phone#gp-phone .gp-profile-surface [data-ps-status]:empty{display:none}
 @media(max-width:350px){#gp-phone#gp-phone .gp-profile-field-grid{grid-template-columns:1fr}}
+
+#gp-phone#gp-phone .gp-profile-surface .gp-profile-primary i{margin-right:5px}
+#gp-phone#gp-phone .gp-profile-surface input[type=file]{font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;color:var(--gp-profile-ink)!important;max-width:100%;margin:0}
+#gp-phone#gp-phone .gp-profile-surface input[type=file]::file-selector-button{border:1px solid var(--gp-profile-line);border-radius:8px;padding:8px;background:var(--gp-profile-field);color:var(--gp-profile-ink);font:inherit}

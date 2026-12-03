@@ -20,5 +20,5 @@ export function profileSourcesPrompt(name,mode,sources,language){
 export function profileInk(rgb){
  const lin=v=>{v=Math.max(0,Math.min(255,v))/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;};
  const l=.2126*lin(rgb[0])+.7152*lin(rgb[1])+.0722*lin(rgb[2]);
- return l>.179?'#111111':'#ffffff';
+ return l>.179?(l>.24?'#111111':'#000000'):'#ffffff';
 }

@@ -275,9 +275,10 @@ function openSocialAccountProfile(item) {
             pinned:form.elements.pinned.checked,
         });finish();
     };
-    const updateAvatar=src=>{if(!stillHere())return;setCommenterAvatar(item,src);finish();};
-    sheet.querySelector('[data-avatar-random]').onclick=()=>{randomizeCommenterAvatar(item);finish();};
-    sheet.querySelector('[data-avatar-photo]').onclick=()=>{randomizeCommenterAvatar(item,'photo');finish();};
+    const refreshAvatar=()=>{if(!stillHere()||!sheet.isConnected)return;const old=sheet.querySelector('.gp-account-head .gp-avatar');if(old)old.outerHTML=avatarHtml(item.author,commenterAvatarSrc(item),'gp-avatar');status.textContent='Аватар обновлён.';};
+    const updateAvatar=src=>{if(!stillHere())return;setCommenterAvatar(item,src);refreshAvatar();};
+    sheet.querySelector('[data-avatar-random]').onclick=()=>{randomizeCommenterAvatar(item);refreshAvatar();};
+    sheet.querySelector('[data-avatar-photo]').onclick=()=>{randomizeCommenterAvatar(item,'photo');refreshAvatar();};
     sheet.querySelector('[data-avatar-default]').onclick=()=>updateAvatar('');
     sheet.querySelector('[data-avatar-link-save]').onclick=()=>{
         const url=sheet.querySelector('[data-avatar-link]').value.trim();
