@@ -4,6 +4,7 @@ import { saveBase64AsFile } from '../../../utils.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
 import { editThreadAppearance } from './thread-appearance.js';
 import { lang } from './i18n.js';
+import { applyProfileTheme } from './profile-sources-ui.js';
 import { contactAvatarGeneratorHtml, bindContactAvatarGenerator } from './contact-avatar-ui.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -23,6 +24,7 @@ export function openThreadProfile(screen,thread,api){
         (screen.querySelector('#gp-tin-open')?'<button data-profile-legacy="gp-tin-open">'+I('fa-fire')+' '+L('Анкета в Тиндере','Dating profile')+'</button>':'')+
         '<button class="gp-profile-danger" data-profile-legacy="gp-del">'+I('fa-trash-can')+' '+L(t.isGroup?'Удалить чат':'Удалить контакт',t.isGroup?'Delete chat':'Delete contact')+'</button></div></div>','thread:'+t.key);
     shade.classList.add('gp-contact-profile-shade');
+    applyProfileTheme(shade.querySelector('.gp-web-sheet'));
     if(src)shade.querySelector('.gp-contact-profile-backdrop').style.backgroundImage='url('+JSON.stringify(src)+')';
     const avatarButton=shade.querySelector('#gp-profile-avatar'),file=shade.querySelector('#gp-profile-avatar-file');
     if(!t.isGroup)shade.cleanup=bindContactAvatarGenerator(shade,{contact:()=>({key:t.key,name:t.originalName||t.name}),toast:api.toast,

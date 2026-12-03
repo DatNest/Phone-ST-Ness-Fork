@@ -20,6 +20,7 @@ import { openGroupComposer } from './group-composer.js';
 import { decorateThreadHeader } from './thread-profile.js';
 import { applyThreadAppearance, editThreadAppearance, clearThreadAppearance } from './thread-appearance.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
+import { profileSourcesHtml, bindProfileSources, applyProfileTheme } from './profile-sources-ui.js';
 import { renderBankApp } from './bank-ui.js';
 import { renderChannelList } from './channel-list.js';
 import { renderShopHome, shopCategoryIcon } from './shop-home.js';
@@ -62,7 +63,7 @@ import {
     handleFor, setContactHandle, setUserHandle, getUserHandle, describePostImage, generatePrivateSmsReply, logSocialToChat, getSocialJournalEntries, logIgPost, logFeedDigest,
     settleSocialPost, maybeGenerateStoryEvent, resolveStoryEvent, generateAdvertisingOffers,
     getStories, activeStories, addStory, deleteStory, bumpStoryViews, toggleStoryLike, generateContactStories, generateStoryReactions,
-    commenterAvatarSrc, setCommenterAvatar, randomizeCommenterAvatar, getSocialAccount, saveSocialAccount,
+    commenterAvatarSrc, setCommenterAvatar, randomizeCommenterAvatar, getSocialAccount, saveSocialAccount, socialAccountKey,
     profileDisplayName, profileHandle, rememberSocialAccount,
     generateRepLabel, generateGroupChats,
     generateChannels, generateChannelPosts, generateChannelComments, generateMyChannelFeedback, generatePersonChannel,
@@ -239,22 +240,28 @@ function openSocialAccountProfile(item) {
                 ${avatarHtml(item.author,commenterAvatarSrc(item),'gp-avatar')}
                 <div><b>${safe(display)}</b><small>${safe(source)} · появлений: ${Number(data.seen)||1}</small></div>
             </div>
-            <label>Имя аккаунта<input class="text_pole" name="displayName" maxlength="70" value="${safe(display)}"></label>
-            <label>Ник (@)<input class="text_pole" name="handle" maxlength="40" value="${safe(initialHandle)}"></label>
-            <label>Описание профиля<textarea class="text_pole" name="bio" maxlength="500" rows="2" placeholder="Чем занимается, о чём пишет…">${safe(data.bio||'')}</textarea></label>
-            <label>Заметки для ИИ<textarea class="text_pole" name="notes" maxlength="1200" rows="3" placeholder="Установленные факты об этом аккаунте, круг общения, характер">${safe(data.notes||'')}</textarea></label>
+            <div class="gp-profile-field-grid"><label>Имя аккаунта<input name="displayName" maxlength="70" value="${safe(display)}"></label>
+            <label>Ник (@)<input name="handle" maxlength="40" value="${safe(initialHandle)}"></label></div>
+            ${profileSourcesHtml()}
+            <label>Описание профиля<textarea name="bio" maxlength="500" rows="2" placeholder="Чем занимается, о чём пишет…">${safe(data.bio||'')}</textarea></label>
+            <label>Заметки для ИИ<textarea name="notes" maxlength="1200" rows="3" placeholder="Установленные факты об этом аккаунте, круг общения, характер">${safe(data.notes||'')}</textarea></label>
             <label class="gp-account-pin"><input type="checkbox" name="pinned" ${data.pinned?'checked':''}> Закрепить аккаунт: пусть возвращается в ленту, когда это уместно</label>
-            <button type="submit" class="gp-btn">Сохранить профиль</button>
-            <hr>
-            <div class="gp-comment-avatar-preview">${avatarHtml(item.author,commenterAvatarSrc(item),'gp-avatar')}</div>
-            <button type="button" class="gp-btn" data-avatar-random>👤 Другой случайный портрет из интернета</button>
-            <button type="button" class="gp-btn" data-avatar-photo>🖼 Случайная картинка из интернета</button>
+            <button type="submit" class="gp-profile-primary">Сохранить профиль</button>
+            <details class="gp-profile-avatar-options"><summary><i class="fa-solid fa-image"></i> Аватар аккаунта</summary>
+            <button type="button" class="gp-profile-secondary" data-avatar-random>Другой случайный портрет из интернета</button>
+            <button type="button" class="gp-profile-secondary" data-avatar-photo>Случайная картинка из интернета</button>
             <label>Загрузить своё изображение<input type="file" accept="image/*" data-avatar-file></label>
-            <label>Прямая HTTPS-ссылка<input class="text_pole" type="url" placeholder="https://…/avatar.png" data-avatar-link></label>
-            <button type="button" class="gp-btn" data-avatar-link-save>Использовать ссылку</button>
-            <button type="button" class="gp-btn" data-avatar-default>Сбросить аватар</button>
+            <label>Прямая HTTPS-ссылка<input type="url" placeholder="https://…/avatar.png" data-avatar-link></label>
+            <button type="button" class="gp-profile-secondary" data-avatar-link-save>Использовать ссылку</button>
+            <button type="button" class="gp-profile-secondary" data-avatar-default>Сбросить аватар</button></details>
             <small data-account-error aria-live="polite"></small>
         </form>`,currentScreen);
+    sheet.classList.add('gp-social-profile-sheet');
+    applyProfileTheme(sheet.querySelector('.gp-web-sheet'));
+    const profileForm=sheet.querySelector('[data-account-form]');
+    bindProfileSources(profileForm,{key:'account:'+socialAccountKey(item),name:data.originalName||item.author,apply:result=>{
+        for(const k of ['bio','notes'])if(result[k])profileForm.elements[k].value=result[k];
+    }});
     const status=sheet.querySelector('[data-account-error]');
     const finish=()=>{closePhoneSheet(sheet);if(stillHere())render();};
     sheet.querySelector('[data-account-form]').onsubmit=e=>{
@@ -5635,6 +5642,7 @@ function renderTinMe(screen) {
                     <label class="gp-field"><span>Имя</span><input type="text" id="gp-tin-name" maxlength="40" value="${esc(me.name || getUserName())}"></label>
                     <label class="gp-field gp-tin-age"><span>Возраст</span><input type="number" id="gp-tin-age" min="18" max="99" value="${me.age || 25}"></label>
                 </div>
+                ${profileSourcesHtml()}
                 <label class="gp-field"><span>Работа</span><input type="text" id="gp-tin-job" maxlength="80" value="${esc(me.job || '')}" placeholder="чем занимаешься"></label>
                 <label class="gp-field"><span>О себе</span><input type="text" id="gp-tin-bio" maxlength="300" value="${esc(me.bio || '')}" placeholder="строчка, которую увидят первой"></label>
                 <label class="gp-field"><span>Кого ищу</span><input type="text" id="gp-tin-looking" maxlength="120" value="${esc(me.looking || '')}" placeholder="кого и зачем"></label>
@@ -5645,6 +5653,10 @@ function renderTinMe(screen) {
             </div>
         </div>`;
 
+    const tinForm=screen.querySelector('.gp-tin-form');applyProfileTheme(tinForm);
+    bindProfileSources(tinForm,{key:'tinder:me',name:()=>screen.querySelector('#gp-tin-name')?.value||getUserName(),mode:'tinder',defaultPersona:true,apply:result=>{
+        for(const k of ['bio','job','look'])if(result[k]){const field=screen.querySelector('#gp-tin-'+k);field.value=result[k];field.dispatchEvent(new Event('input',{bubbles:true}));}
+    }});
     const collect = () => ({
         name: screen.querySelector('#gp-tin-name')?.value || '',
         age: screen.querySelector('#gp-tin-age')?.value || 25,

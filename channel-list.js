@@ -4,6 +4,7 @@ import { getContactAvatar } from './social.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
 import { bankIcon as icon } from './bank-icons.js';
 import { lang } from './i18n.js';
+import { profileSourcesHtml,bindProfileSources,applyProfileTheme } from './profile-sources-ui.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const L = (ru,en) => lang()==='en' ? en : ru;
@@ -17,8 +18,10 @@ function create(host,api) {
     const owner=getMeta(), shade=sheet(host,L('Новый канал','New channel'),`<form class="gp-tg-form">
         <label>${L('Название','Name')}<input name="name" maxlength="60" required autocomplete="off"></label>
         <label>${L('Описание','Description')}<textarea name="description" rows="3" maxlength="300"></textarea></label>
+        ${profileSourcesHtml()}
         <p class="gp-tg-form-error" role="alert" hidden></p><button type="submit">${L('Создать канал','Create channel')}</button></form>`);
-    const form=shade.querySelector('form');
+    const form=shade.querySelector('form');applyProfileTheme(shade.querySelector('.gp-web-sheet'));
+    bindProfileSources(form,{key:'channel:own',name:()=>form.elements.name.value,mode:'channel',defaultPersona:true,apply:result=>{if(result.bio)form.elements.description.value=result.bio;}});
     form.onsubmit=event=>{
         event.preventDefault();if(owner!==getMeta()){closePhoneSheet(shade);return;}
         const name=form.elements.name.value.trim();if(!name)return;

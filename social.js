@@ -1,4 +1,5 @@
 import { rpToday } from './plans.js';
+import { profileSourcesPrompt } from './profile-source-core.js';
 import { parseBirthdayDate, birthdayEvidenceMatches, resolveBirthdayYear } from './birthday-dates.js';
 import { resolvePhoneImageAspect } from './image-aspect.js';
 import { isPhoneAppInstalled, phoneAppForThread } from './state.js';
@@ -1690,6 +1691,18 @@ Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender",
         };
     }).filter(reply => reply.from && (reply.text || reply.forward || reply.photo)).slice(0, 5);
     return { desc: String(separatePhoto || obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000), replies };
+}
+
+export async function generateProfileFromSources(name,mode,sources){
+    const owner=getMeta();
+    const raw=await socialGen(profileSourcesPrompt(name,mode,sources,lang()==='en'?'English':'Russian'),{maxTokens:1600});
+    if(getMeta()!==owner)throw Object.assign(Error('Чат изменился'),{name:'AbortError'});
+    const obj=parseJsonObject(raw);
+    if(!obj)throw Error('Модель не вернула корректный профиль в JSON.');
+    const limits=mode==='tinder'?{bio:300,job:80,look:600}:mode==='channel'?{bio:300}:{bio:500,notes:1200};
+    const out=Object.fromEntries(Object.entries(limits).map(([k,max])=>[k,typeof obj[k]==='string'?obj[k].trim().slice(0,max):'']));
+    if(!Object.values(out).some(Boolean))throw Error('В источниках не найдено достаточно информации для профиля.');
+    return out;
 }
 
 // Толерантный парс JSON-ОБЪЕКТА из ответа модели

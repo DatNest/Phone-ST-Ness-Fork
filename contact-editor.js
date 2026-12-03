@@ -3,6 +3,7 @@ import { makeHandle, setContactHandle, setContactAvatar, getContactAvatar, compr
 import { saveBase64AsFile } from '../../../utils.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
 import { lang } from './i18n.js';
+import { applyProfileTheme } from './profile-sources-ui.js';
 import { contactAvatarGeneratorHtml, bindContactAvatarGenerator } from './contact-avatar-ui.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,6 +28,7 @@ export function openPhoneContactEditor(screen,api,options={}){
         '<label>'+L(contact?'Номер':'Номер · пусто = автоматически',contact?'Number':'Number · leave blank to generate')+'<input type="tel" id="gp-contact-create-number" maxlength="60" value="'+esc(contact?.number||options.number||'')+'"></label>'+
         '<label>'+L('Ник · необязательно','Handle · optional')+'<input id="gp-contact-create-handle" maxlength="21" placeholder="'+esc(makeHandle(source))+'"></label>'+
         '<button class="gp-web-primary" id="gp-contact-create-save">'+L(options.stage?'Добавить участника':'Сохранить',options.stage?'Add participant':'Save')+'</button></div>',screen.dataset.phoneView||'list');
+    applyProfileTheme(shade.querySelector('.gp-web-sheet'));
     let avatarFile=null,preview='',generatedAvatar='',generatedProfile=null;
     let stopAvatar=()=>{};
     shade.cleanup=()=>{stopAvatar();if(preview)URL.revokeObjectURL(preview);};
