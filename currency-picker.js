@@ -41,7 +41,7 @@ export function openCurrencyPicker(host, onSave) {
             <p data-currency-hint>Числа останутся прежними. Для пересчёта укажи свой курс.</p>
             <p class="gp-currency-error" role="alert" data-currency-error hidden></p>
             <button type="submit" class="gp-primary">Применить</button>
-        </form>`, 'bank');
+        </form>`, host.dataset.phoneView||'bank');
     shade.classList.add('gp-currency-shade');
     shade.querySelector('[data-sheet-close]').innerHTML = bankIcon('X');
     const list = shade.querySelector('[data-currency-list]');

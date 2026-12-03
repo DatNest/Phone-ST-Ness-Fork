@@ -6,6 +6,7 @@ import { phonePlatformApp } from './phone-apps.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { buildPhoneCallContext, buildPhoneConversationContext, loreText } from './call-context.js';
 import { generateRaw, user_avatar, getThumbnailUrl, saveSettingsDebounced, amount_gen } from '../../../../script.js';
+import { beginGeneration, generationPhase, endGeneration } from './phone-generation-status.js';
 import { resolveClockTokenLimit, resolvePhoneTokenLimit, imageTextConnection } from './clock-token-limit.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { extensionNames, extension_settings } from '../../../extensions.js';
@@ -1378,19 +1379,26 @@ function withDeadline(promise, milliseconds, label) {
 }
 
 async function socialGen(prompt, options = {}) {
+    const owner=getMeta(), label=options.imageText?'image':options.app||'phone';
+    const id=options.storyClock?null:beginGeneration(owner,label);
+    let error=null;
     try {
-        return await withDeadline(socialGenCore(prompt, options), PHONE_LLM_DEADLINE_MS, 'Генерация телефона');
-    } catch (error) {
-        if (error?.name === 'PhoneRequestTimeout') logFail('тайм-аут генерации', String(error.message));
-        throw error;
-    }
+        if(id)generationPhase(owner,id,'wait');
+        const result=await withDeadline(socialGenCore(prompt, {...options, requestOwner:owner}), PHONE_LLM_DEADLINE_MS, 'Генерация телефона');
+        if(!String(result??'').trim())throw new Error('Модель вернула пустой ответ.');
+        return result;
+    } catch (err) {
+        error=err;
+        if (err?.name === 'PhoneRequestTimeout') logFail('тайм-аут генерации', String(err.message));
+        throw err;
+    } finally {if(id)endGeneration(owner,id,error);}
 }
 
-async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill = '', app = null, storyClock = false, signal = null, calendarTask = false, imageText = false } = {}) {
+async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill = '', app = null, storyClock = false, signal = null, calendarTask = false, imageText = false, requestOwner = getMeta() } = {}) {
     const st = getSettings();
     const activityVersion = st.phoneActivityVersion;
     const checkActivity = () => {
-        if (storyClock ? !signal?.aborted : calendarTask&&app==='calendar' ? !signal?.aborted&&getSettings().isEnabled!==false&&activityVersion===getSettings().phoneActivityVersion&&isPhoneAppInstalled(app) : phoneActivityAllowed(activityVersion) && (!app || isPhoneAppInstalled(app))) return;
+        if (getMeta()===requestOwner && (storyClock ? !signal?.aborted : calendarTask&&app==='calendar' ? !signal?.aborted&&getSettings().isEnabled!==false&&activityVersion===getSettings().phoneActivityVersion&&isPhoneAppInstalled(app) : phoneActivityAllowed(activityVersion) && (!app || isPhoneAppInstalled(app)))) return;
         const error = new Error('Активность телефона отменена или приложение удалено.');
         error.name = 'AbortError';
         throw error;
@@ -1701,11 +1709,18 @@ async function socialGenArray(prompt, opts = {}) {
 }
 
 async function socialGenArrayCore(prompt, opts = {}) {
-    const array = parseJsonArray(await socialGen(prompt, opts));
-    // An empty array can be a valid "no reply" result; retry only malformed output.
-    if (Array.isArray(array)) return array;
-    logReq('повтор (не удалось прочитать JSON)', `max ${socialTokenLimit()}`);
-    return parseJsonArray(await socialGen(prompt, opts));
+    const owner=getMeta(),id=beginGeneration(owner,opts.app||'phone');
+    let error=null;
+    try{
+        generationPhase(owner,id,'wait');
+        const array=parseJsonArray(await socialGen(prompt,opts));
+        if(Array.isArray(array))return array;
+        generationPhase(owner,id,'retry');
+        logReq('повтор (не удалось прочитать JSON)', `max ${socialTokenLimit()}`);
+        const retry=parseJsonArray(await socialGen(prompt,opts));
+        if(!Array.isArray(retry))throw new Error('Модель дважды вернула ответ в неверном формате JSON. Проверь лимит токенов и журнал запросов.');
+        return retry;
+    }catch(err){error=err;throw err;}finally{endGeneration(owner,id,error);}
 }
 
 function parseJsonArray(raw) {
@@ -1941,27 +1956,11 @@ Format: [{"photo":"what the frame shows","caption":"..."}]`;
 }
 
 export async function refreshFeed(kind = 'tw') {
-    const s = getSocial();
-    const field = kind === 'ig' ? 'igPosts' : 'tweets';
-    const original = s[field];
-    // A timeout, API error or malformed JSON must not erase the existing feed.
-    // Work against a temporary array; commit it only after fresh posts arrive.
-    // RP-established posts are facts of this chat, not disposable generated filler.
-    s[field] = original.filter(item => item.ak === 'user' || item.rpSource);
-    try {
-        const added = kind === 'ig' ? await generateIgFeed() : await generateTweetFeed();
-        if (added > 0) return added;
-        s[field] = original;
-        saveMeta();
-        return 0;
-    } catch (error) {
-        s[field] = original;
-        saveMeta();
-        throw error;
-    }
+    return kind==='ig'?generateIgFeed({refresh:true}):generateTweetFeed({refresh:true});
 }
 
-export async function generateTweetFeed() {
+export async function generateTweetFeed({refresh=false}={}) {
+    const owner=getMeta();
     requirePhoneApp('tw');
     // Последние твиты юзера — боты могут их цитировать (quote tweet)
     const s = getSocial();
@@ -1985,14 +1984,16 @@ Format: [{"author":"Имя","handle":"@handle","text":"...","type":"contact|rand
 For quote-retweets: {"author":"...","handle":"...","text":"their commentary","type":"contact|random","quote":{"author":"${getUserName()}","text":"original tweet text"}}`;
 
     const parsed = await socialGenArray(prompt+'\nSOCIAL WRITING EDITOR RULES:\n'+socialPromptExtras(getSettings(),'twitterFeed'), { app: 'tw', maxTokens: 2048, prefill: '[{"author":"' });
+    if(getMeta()!==owner)throw Object.assign(new Error('Чат изменился'),{name:'AbortError'});
     if (!Array.isArray(parsed) || parsed.length === 0) return 0;
 
+    const feed=refresh?s.tweets.filter(p=>p.ak==='user'||p.rpSource):[...s.tweets];
     let added = 0;
     for (const it of parsed) {
         if (!it || !it.author || !it.text) continue;
         if (isUserAuthor(it.author) || isUserAuthor(it.handle)) continue;
         if (isBanned(it.author, it.handle)) continue;
-        if (alreadyInFeed(s.tweets,{author:it.author,ak:resolveAuthorKey(it.author),text:it.text})) continue;
+        if (alreadyInFeed(feed,{author:it.author,ak:resolveAuthorKey(it.author),text:it.text})) continue;
         const tw = {
             id: genId(), author: String(it.author), handle: it.handle || makeHandle(it.author),
             ak: it.type === 'contact' ? resolveAuthorKey(it.author) : (narratorMode() && resolveAuthorKey(it.author).startsWith('cast:') ? resolveAuthorKey(it.author) : 'random'),
@@ -2010,12 +2011,11 @@ For quote-retweets: {"author":"...","handle":"...","text":"their commentary","ty
             };
         }
         tw.rpAt = storyTimestampFromReal(tw.time);
-        s.tweets.unshift(tw);
+        feed.unshift(tw);
         rememberSocialAccount(tw,{source:'twitter'});
         added++;
     }
-    s.tweets.sort((a, b) => b.time - a.time);
-    trimFeeds(s); saveMeta();
+    if(added){s.tweets=feed.sort((a,b)=>b.time-a.time);trimFeeds(s);saveMeta();}
     return added;
 }
 
@@ -2115,7 +2115,8 @@ ${uiLangLine()}`;
     return addIgComment(item.id, text, authorName, ak);
 }
 
-export async function generateIgFeed() {
+export async function generateIgFeed({refresh=false}={}) {
+    const owner=getMeta();
     requirePhoneApp('ig');
     const prompt = `${await taskHeader(`generate posts for the Instagram-like feed on ${getUserName()}'s phone.`)}
 ${contactsBlock()}
@@ -2130,16 +2131,17 @@ ${JSON_RULES}
 Format: [{"author":"Имя","photo":"описание кадра","caption":"...","type":"contact|random"},...]`;
 
     const parsed = await socialGenArray(prompt+'\nSOCIAL WRITING EDITOR RULES:\n'+socialPromptExtras(getSettings(),'instagramFeed'), { app: 'ig', maxTokens: 2048, prefill: '[{"author":"' });
+    if(getMeta()!==owner)throw Object.assign(new Error('Чат изменился'),{name:'AbortError'});
     if (!Array.isArray(parsed) || parsed.length === 0) return 0;
 
-    const s = getSocial();
+    const s = getSocial(),feed=refresh?s.igPosts.filter(p=>p.ak==='user'||p.rpSource):[...s.igPosts];
     let added = 0;
     for (const it of parsed) {
         if (!it || !it.author || (!it.photo && !it.caption)) continue;
         if (isUserAuthor(it.author) || isUserAuthor(it.handle)) continue;
         if (isBanned(it.author, it.handle)) continue;
-        if (alreadyInFeed(s.igPosts,{author:it.author,ak:resolveAuthorKey(it.author),caption:it.caption,imgDesc:it.photo})) continue;
-        s.igPosts.unshift({
+        if (alreadyInFeed(feed,{author:it.author,ak:resolveAuthorKey(it.author),caption:it.caption,imgDesc:it.photo})) continue;
+        feed.unshift({
             id: genId(), author: String(it.author),
             ak: it.type === 'contact' ? resolveAuthorKey(it.author) : (narratorMode() && resolveAuthorKey(it.author).startsWith('cast:') ? resolveAuthorKey(it.author) : 'random'),
             image: null, imgDesc: String(it.photo || '').slice(0, 200),
@@ -2147,12 +2149,11 @@ Format: [{"author":"Имя","photo":"описание кадра","caption":"...
             time: Date.now() - Math.floor(Math.random() * 7200000),
             likes: Math.floor(Math.random() * 120) + 3, liked: false, comments: [],
         });
-        s.igPosts[0].rpAt = storyTimestampFromReal(s.igPosts[0].time);
-        rememberSocialAccount(s.igPosts[0],{source:'instagram'});
+        feed[0].rpAt = storyTimestampFromReal(feed[0].time);
+        rememberSocialAccount(feed[0],{source:'instagram'});
         added++;
     }
-    s.igPosts.sort((a, b) => b.time - a.time);
-    trimFeeds(s); saveMeta();
+    if(added){s.igPosts=feed.sort((a,b)=>b.time-a.time);trimFeeds(s);saveMeta();}
     return added;
 }
 

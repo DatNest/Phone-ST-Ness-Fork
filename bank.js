@@ -112,7 +112,7 @@ export function convertCurrency(newSymRaw, { factor = null, custom = null } = {}
 }
 
 // ── Форматирование денег ──
-export function phoneCurrencyPrompt(){return 'PHONE ECONOMY: All app prices, payments, fees and donations use '+currencyDescription(currencyInfo(getBank().currency))+'. Use realistic purchasing power independent of output language. Monetary JSON values are numeric in this currency.';}
+export function phoneCurrencyPrompt(){return 'PHONE ECONOMY: All app prices, payments, fees and donations use '+currencyDescription(currencyInfo(getMeta().bank?.currency||'RUB'))+'. Use realistic purchasing power independent of output language. Monetary JSON values are numeric in this currency.';}
 export function roundMoney(n) { return roundCurrency(n, getBank().currency); }
 export function fmtMoney(n) {
     return formatCurrency(n, getBank().currency);

@@ -5875,3 +5875,14 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-currency-forms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 #gp-phone .gp-currency-fields select{width:100%;min-height:34px;border:1px solid var(--gp-border-soft);border-radius:8px;background:var(--gp-bg);color:var(--gp-text);padding:4px}
 #gp-phone .gp-currency-fields small{line-height:1.4;color:var(--gp-text-dim)}
+
+/* Non-modal request status; only the error close button intercepts touches. */
+#gp-phone .gp-generation-status{position:absolute;z-index:18;left:12px;right:12px;top:calc(var(--gp-safe-top,0px) + 52px);display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--gp-border-soft);border-radius:16px;background:var(--gp-bg,#202332);color:var(--gp-text);box-shadow:0 6px 22px #0003;pointer-events:none}
+#gp-phone .gp-generation-status[hidden],#gp-phone .gp-generation-status button[hidden]{display:none!important}
+#gp-phone .gp-generation-status>i{font-size:16px;color:var(--gp-accent-a);flex:none}
+#gp-phone .gp-generation-status>div{flex:1;min-width:0;display:grid;gap:3px}
+#gp-phone .gp-generation-status b{font-size:12px;line-height:1.3}
+#gp-phone .gp-generation-status small{font-size:11px;line-height:1.4;color:var(--gp-text-dim);overflow-wrap:anywhere;white-space:normal}
+#gp-phone .gp-generation-status.is-error{pointer-events:auto}
+#gp-phone .gp-generation-status.is-error>i{color:var(--gp-red,#ec7e86)}
+#gp-phone .gp-generation-status button{flex:none;border:0;background:transparent;color:inherit;font-size:23px;padding:2px 6px;cursor:pointer;pointer-events:auto}

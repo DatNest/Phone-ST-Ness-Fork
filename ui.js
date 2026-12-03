@@ -12,6 +12,7 @@ import { getCalls, endPhoneCall } from './calls.js';
 import { clearPhoneNotifications } from './phone-notifications.js';
 import { parsePhoneJson, normalizePhoneSpaces, normalizePhoneTextNodes } from './phone-text.js';
 import { renderPhoneSettings, parkPhoneSettings } from './phone-settings.js';
+import { subscribeGeneration, generationSnapshot, clearGenerationError } from './phone-generation-status.js';
 import { currencyInfo, currencyStep } from './currencies.js';
 import { applyLockAppearance, clearLockAppearance, editLockAppearance } from './lock-appearance.js';
 import { openPhoneContactEditor } from './contact-editor.js';
@@ -506,6 +507,7 @@ function createPhone() {
             <div class="gp-island"></div>
             <div class="gp-statusbar">${phoneStatusMarkup(getSettings())}</div>
             <div id="gp-screen"></div>
+            <aside id="gp-generation-status" class="gp-generation-status" hidden><i class="gp-generation-icon" aria-hidden="true"></i><div><b data-gen-title role="status"></b><small data-gen-detail></small></div><button type="button" aria-label="Закрыть сообщение" data-gen-close>×</button></aside>
             <div class="gp-homebar" title="Закрыть"></div>
         </div>`;
     const statusRight=ov.querySelector('.gp-status-right');
@@ -869,6 +871,7 @@ export function render() {
     const screen = document.getElementById('gp-screen');
     if (!screen || !isPhoneOpen()) return;
     syncPhoneViewOwner();
+    refreshGenerationStatus();
     const app = currentScreen === 'thread' ? phoneAppForThread(currentThreadKey) : phoneAppId(currentScreen);
     if (!isPhoneAppInstalled(app)) currentScreen = 'appstore';
     document.getElementById('gp-phone')?.classList.toggle('gp-home-active',currentScreen==='home');
@@ -3355,7 +3358,7 @@ function renderIg(screen) {
         }
     };
     bindInstagramNavigation(screen,{...instagramApi(),refresh:refreshInstagram,social:()=>goto('socialhub'),story:()=>goto('ignewstory')});
-    const generateButton=screen.querySelector('#gp-ig-gen');if(generateButton)generateButton.disabled=genBusy;
+    const generateButton=screen.querySelector('#gp-ig-gen');if(generateButton){generateButton.disabled=genBusy;generateButton.setAttribute('aria-busy',String(genBusy));if(genBusy)generateButton.innerHTML=ic('fa-spinner fa-spin');}
     bindIgCardActions(screen);
 }
 
@@ -7210,10 +7213,34 @@ function setupNativeShell() {
     } catch (e) { /* ignore */ }
 }
 
+let generationStatusTimer=null;
+function refreshGenerationStatus(){
+    const node=document.getElementById('gp-generation-status');if(!node)return;
+    const owner=getMeta(),s=generationSnapshot(owner),active=s.active[0],error=s.error;
+    const ru=lang()!=='en',L=(a,b)=>ru?a:b;
+    const names={ig:'Instagram',tw:'Twitter',of:'OnlyFans',twitch:'Twitch',discord:'Discord',chans:L('Каналы','Channels'),shop:L('Магазин','Shop'),list:'SMS',phone:L('Телефон','Phone'),image:L('Изображения','Images'),browser:L('Браузер','Browser'),maps:L('Карты','Maps'),events:L('События','Events'),calendar:L('Календарь','Calendar'),tinder:'Tinder'};
+    const visible=isPhoneOpen()&&(!!active||!!error||genBusy);
+    node.hidden=!visible;
+    if(generationStatusTimer&&(!visible||!active)){clearInterval(generationStatusTimer);generationStatusTimer=null;}
+    if(!visible)return;
+    const busy=!!active||genBusy;
+    const failed=!!error&&!active;
+    node.classList.toggle('is-error',failed);
+    node.querySelector('.gp-generation-icon').className='gp-generation-icon fa-solid '+(failed?'fa-circle-exclamation':'fa-circle-notch fa-spin');
+    node.querySelector('[data-gen-close]').hidden=!failed;
+    const title=node.querySelector('[data-gen-title]'),detail=node.querySelector('[data-gen-detail]');
+    const label=names[active?.label||error?.label]||L('Телефон','Phone');
+    const text=failed?L('Ошибка генерации','Generation failed')+' · '+label:active?label+' · '+(active.phase==='retry'?L('Повтор запроса','Retrying'):L('Ожидаю модель','Waiting for model')):L('Подготовка запроса…','Preparing request…');
+    if(title.textContent!==text)title.textContent=text;
+    detail.textContent=failed?error.message:active?L('Прошло ','Elapsed ')+Math.floor((Date.now()-active.started)/1000)+L(' сек.',' s')+(s.active.length>2?' · '+L('несколько запросов','multiple requests'):''):L('Собираю контекст','Collecting context');
+    node.querySelector('[data-gen-close]').onclick=()=>clearGenerationError(owner);
+    if(active&&!generationStatusTimer)generationStatusTimer=setInterval(refreshGenerationStatus,1000);
+}
 export function initUI() {
     setupNativeShell();
     createFab();
     createPhone();
+    subscribeGeneration(refreshGenerationStatus);
     createWandButton();
     // Wand-меню может создаваться позже нашего init — доб. отложенные попытки
     setTimeout(createWandButton, 2000);
