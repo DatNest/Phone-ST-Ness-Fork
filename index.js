@@ -131,6 +131,8 @@ function setupSettingsPanel() {
         <details class="gp-settings-group">
             <summary><i class="fa-solid fa-image"></i><span><b>Изображения</b><small>Модель, формат и промпты</small></span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
             <div class="gp-settings-group-body gp-settings-grid">
+                <label class="gp-settings-field gp-settings-wide"><span>Текстовый профиль для изображений</span><select id="gp-set-imgtextprofile" class="text_pole"></select><small>Описание фотографий, подготовка внешности и Booru-тегов. Для чтения фото нужна vision-модель. Внешний блок сохраняет свой API.</small></label>
+                <label class="gp-settings-field"><span>Максимум токенов для изображений</span><input type="number" id="gp-set-imgtexttokens" class="text_pole gp-settings-number" min="0" step="1" inputmode="numeric" value="${normalizePhoneTokenLimit(s.imageTextMaxTokens)}"><small>0 = из пресета отдельного профиля; если профиль не выбран — как у телефона.</small></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Модель картинок</span><span class="gp-settings-control-row"><input type="text" id="gp-set-imgmodel" class="text_pole" list="gp-imgmodels" placeholder="авто"><datalist id="gp-imgmodels"></datalist><button class="menu_button gp-settings-icon-button" id="gp-imgmodel-refresh" type="button" title="Загрузить список моделей" aria-label="Загрузить список моделей"><i class="fa-solid fa-rotate"></i></button></span></label>
                 <label class="gp-settings-field gp-hidden" id="gp-imgcfg-row"><span>Картинко-расширение</span><select id="gp-set-imgcfg" class="text_pole"></select></label>
                 <label class="gp-settings-field"><span>Профиль картинко-расширения</span><select id="gp-set-imgprofile" class="text_pole"></select></label>
@@ -533,6 +535,27 @@ function setupSettingsPanel() {
         sel.value=current;
     };
     fillClockProfiles();
+    const fillImageTextProfiles = () => {
+        const sel = document.getElementById('gp-set-imgtextprofile');
+        if (!sel) return;
+        const current = getSettings().imageTextProfileId || '';
+        const profiles = SillyTavern.getContext()?.extensionSettings?.connectionManager?.profiles || [];
+        sel.replaceChildren(new Option('Как у телефона',''));
+        for (const p of profiles) sel.append(new Option(p.name || p.id, p.id));
+        if (current && !profiles.some(p => p.id === current)) sel.append(new Option('Недоступный профиль: '+current,current));
+        sel.value = current;
+    };
+    fillImageTextProfiles();
+    $('#gp-set-imgtextprofile').on('mousedown focus', fillImageTextProfiles).on('change', function () {
+        getSettings().imageTextProfileId = this.value;
+        saveSettingsDebounced();
+    });
+    $('#gp-set-imgtexttokens').on('change', function () {
+        const value = normalizePhoneTokenLimit(this.value);
+        this.value = value;
+        getSettings().imageTextMaxTokens = value;
+        saveSettingsDebounced();
+    });
     const clockMarkerFields={'gp-set-clock-time-start':'storyClockTimeStart','gp-set-clock-time-end':'storyClockTimeEnd','gp-set-clock-date-start':'storyClockDateStart','gp-set-clock-date-end':'storyClockDateEnd'};
     function showClockMode(){
         const ai=getSettings().storyClockMode==='ai';

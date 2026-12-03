@@ -6,7 +6,7 @@ import { phonePlatformApp } from './phone-apps.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { buildPhoneCallContext, buildPhoneConversationContext, loreText } from './call-context.js';
 import { generateRaw, user_avatar, getThumbnailUrl, saveSettingsDebounced, amount_gen } from '../../../../script.js';
-import { resolveClockTokenLimit, resolvePhoneTokenLimit } from './clock-token-limit.js';
+import { resolveClockTokenLimit, resolvePhoneTokenLimit, imageTextConnection } from './clock-token-limit.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { extensionNames, extension_settings } from '../../../extensions.js';
 import { getMeta, saveMeta, keyOf, scanChat, getSettings, stripThink, textMentionsName, stripHandle, isBanned, displayName, getRpDateTime, extractTemporalContext, isUserName, isAppJournal, getPhoneMessageText, contactOriginalName, contactIdentityPrompt, resolveContactKey } from './state.js';
@@ -129,9 +129,10 @@ export async function generateStoryReactions(story) {
     const names = [...new Set((m.contacts || []).map(c => c.name))].slice(0, 12);
     // Снимок и так уходит в этот запрос — просим заодно описать его: в историю
     // чата кладётся описание, а не сам файл
-    const wantDesc = !!story.image && !story.imgDesc;
+    const separatePhoto = await prepareSeparatePhoto(story);
+    const wantDesc = !separatePhoto && !!story.image && !story.imgDesc;
     const prompt = `${await taskHeader(`react to the Instagram story ${getUserName()} just posted.`)}
-Story: ${story.imgDesc || 'photo'}${story.caption ? ` — text on it: «${story.caption}»` : ''}${story.image ? ' (the ACTUAL image is attached — LOOK at it and react to what you actually SEE, details included)' : ''}
+Story: ${story.imgDesc || 'photo'}${story.caption ? ` — text on it: «${story.caption}»` : ''}${story.image && !separatePhoto ? ' (the ACTUAL image is attached — LOOK at it and react to what you actually SEE, details included)' : ''}
 Contacts who could have seen it: ${names.join(', ') || 'random followers'}.
 Return:
 ${wantDesc ? '"photo" — one sentence describing what is ACTUALLY on the attached image (who/what, setting, clothes, mood).\n' : ''}"reactions" — 2-6 quick story reactions [{"author":"Имя","icon":"fire|heart|laugh|wow|sad"}] — authors from their contacts (or 1-2 invented followers); icon matches how THAT person would react in-character.
@@ -141,7 +142,7 @@ ${JSON_RULES}
 Format: [{${wantDesc ? '"photo":"...",' : ''}"reactions":[{"author":"Имя","icon":"fire"}],"dms":[{"from":"Имя","text":"..."}]}]`;
     const arr = await socialGenArray(prompt, { app: 'ig',
         maxTokens: wantDesc ? 900 : 700,
-        image: story.image || null,
+        image: separatePhoto ? null : story.image || null,
         prefill: wantDesc ? '[{"photo":"' : '[{"reactions":',
     });
     const r = Array.isArray(arr) ? arr[0] : null;
@@ -830,7 +831,8 @@ export function delOfComment(postId, commentId) {
 export async function generateOfComments(post) {
     requirePhoneApp('of');
     const s = getSocial();
-    const willAttach = !!post.image && (getSettings().visionInComments || !post.imgDesc);
+    const separatePhoto = await prepareSeparatePhoto(post);
+    const willAttach = !separatePhoto && !!post.image && (getSettings().visionInComments || !post.imgDesc);
     const wantDesc = willAttach && !post.imgDesc;
     const photoLine = ofIsText(post)
         ? 'Text-only post: react to the writing; do not invent a photo.'
@@ -1352,9 +1354,10 @@ async function profileRequest(profileId, messages, maxTokens) {
 // шлём им сразу текстовую эмуляцию.
 const _noPrefill = new Set();
 
-function socialTokenLimit() {
+function socialTokenLimit(imageText = false) {
     const st = getSettings();
-    return resolvePhoneTokenLimit(SillyTavern.getContext(), st.socialProfileId, amount_gen, st.socialMaxTokens);
+    const connection = imageText ? imageTextConnection(st) : {profileId: st.socialProfileId, configured: st.socialMaxTokens};
+    return resolvePhoneTokenLimit(SillyTavern.getContext(), connection.profileId, amount_gen, connection.configured);
 }
 
 // One deadline for every phone LLM request. Without this, a stalled connection
@@ -1382,7 +1385,7 @@ async function socialGen(prompt, options = {}) {
     }
 }
 
-async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill = '', app = null, storyClock = false, signal = null, calendarTask = false } = {}) {
+async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill = '', app = null, storyClock = false, signal = null, calendarTask = false, imageText = false } = {}) {
     const st = getSettings();
     const activityVersion = st.phoneActivityVersion;
     const checkActivity = () => {
@@ -1392,10 +1395,10 @@ async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill =
         throw error;
     };
     checkActivity();
-    const profileId = (storyClock && st.storyClockProfileId) || st.socialProfileId;
+    const profileId = storyClock ? (st.storyClockProfileId || st.socialProfileId) : imageText ? imageTextConnection(st).profileId : st.socialProfileId;
     // Clock has a small visible answer but reasoning tokens may share this ceiling.
     // Do not inherit a low social-app limit or a prose/assistant prefill setting.
-    maxTokens = storyClock ? resolveClockTokenLimit(SillyTavern.getContext(),profileId,amount_gen) : socialTokenLimit();
+    maxTokens = storyClock ? resolveClockTokenLimit(SillyTavern.getContext(),profileId,amount_gen) : socialTokenLimit(imageText);
     const usePrefill = !storyClock && !!(st.usePrefill && prefill) && !_noPrefill.has(profileId || '(current)');
     const useFigureSpaces = !storyClock && !!st.useFigureSpaces;
     const messages = buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces);
@@ -1419,6 +1422,7 @@ async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill =
             if (dataUrl) {
                 requestMessages = attachImageToMessages(messages, dataUrl);
             } else {
+                if (imageText) throw new Error('Не удалось прочитать картинку для vision-модели.');
                 console.warn('[GlassPhone] vision: не удалось прочитать картинку — запрос без фото');
             }
         }
@@ -1593,10 +1597,10 @@ export async function describeImage(image) {
         // quietImage-фолбэк УДАЛЁН: он гнал полный контекст с пресетом (10к+ токенов),
         // и пресет перехватывал задачу — модель отвечала ролевым ходом вместо описания.
         let raw = '';
-        if (getSettings().socialProfileId) {
-            raw = await socialGen(task, { maxTokens: 800, image });
+        if (imageTextConnection(getSettings()).profileId) {
+            raw = await socialGen(task, { image, imageText: true });
         } else {
-            raw = await currentApiVision(task, image, socialTokenLimit()) || '';
+            raw = await currentApiVision(task, image, socialTokenLimit(true)) || '';
         }
         // Полный текст: сколько описал — столько и в пост (абзацы схлопываются
         // в одну строку, чтобы не рвать разметку сообщения)
@@ -1611,10 +1615,23 @@ export async function describeImage(image) {
 }
 
 async function _describePostImageInner(post) {
+    const owner = getMeta();
     const desc = await describeImage(post.image);
-    if (!desc) return false;
+    if (!desc || getMeta() !== owner) return false;
     post.imgDesc = desc;
     saveMeta();
+    return true;
+}
+
+// A dedicated image profile sees the photo; the social model receives only its description.
+async function prepareSeparatePhoto(post) {
+    if (!getSettings().imageTextProfileId || !post?.image) return false;
+    const owner = getMeta(), version = getSettings().phoneActivityVersion;
+    if (!post.imgDesc) {
+        const ok = await describePostImage(post);
+        if (!ok && !post.imgDesc) throw new Error('Не удалось описать фото выбранным профилем изображений.');
+    }
+    if (getMeta() !== owner || !phoneActivityAllowed(version)) throw Object.assign(new Error('Запрос отменён'), { name: 'AbortError' });
     return true;
 }
 
@@ -1625,6 +1642,10 @@ export async function generatePrivateSmsReply({ threadKey, contactName, isGroup 
     if (!phoneActivityAllowed()) throw Object.assign(new Error('Входящие отключены'), { name: 'AbortError' });
     const owner = getMeta();
     const activityVersion = getSettings().phoneActivityVersion;
+    const dedicatedVision = !!getSettings().imageTextProfileId;
+    const separatePhoto = image && dedicatedVision ? await describeImage(image) : '';
+    if (image && dedicatedVision && !separatePhoto) throw new Error('Не удалось описать фото выбранным профилем изображений.');
+    if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) throw Object.assign(new Error('Запрос отменён'), { name: 'AbortError' });
     const thread = getThread(threadKey || contactName);
     const turns = privateThreadTurns(messages || thread?.messages, { user: getUserName(), peer: contactName });
     const header = await buildPhoneConversationContext({key:threadKey || contactName,name:thread?.name || contactName,originalName:contactName},
@@ -1633,13 +1654,13 @@ export async function generatePrivateSmsReply({ threadKey, contactName, isGroup 
     const prompt = `${header}
 OWN SMS HISTORY (chronological; this is the only private conversation available): ${JSON.stringify(turns)}
 These app messages supplement the roleplay history above. Remember this participant's own story scenes and established relationship when answering. Forwarded messages disclose ONLY the excerpts in "shared.messages". Do not assume omitted lines, quote unshared wording, or read the source conversation. A plausible inference must remain an inference. Background story guides the author; each speaker only knows what they witnessed or were told.
-${image ? 'The current photo is ATTACHED. Describe visible contents in "photo_description" and react to what you see.' : 'No current photo is attached. Keep "photo_description" empty; do not invent its contents.'}
+${separatePhoto ? `The current photo has been analyzed by a vision model. Visible contents: ${JSON.stringify(separatePhoto)}. React to these visible details; do not invent additional contents.` : image ? 'The current photo is ATTACHED. Describe visible contents in "photo_description" and react to what you see.' : 'No current photo is attached. Keep "photo_description" empty; do not invent its contents.'}
 Write 1-5 natural short messages to the latest user entry, without narration, user actions, HTML or phone tags. ${isGroup ? 'Only established listed group members may reply; "from" is the member name.' : `Every reply has "from":${JSON.stringify(contactName)}.`} If unavailable or unwilling, return "replies":[]. Voice entries are transcripts the speaker hears.
 Optional "voice":true marks a spoken transcript; "photo":"visible scene" describes an MMS the speaker actually sends. Optional "forward":{"app":"msg","messages":[{"author":"original speaker","text":"shared line"}]} may share excerpts from the replying character's own correspondence, consistent with established events. It never grants access to another phone.
 ${regenerate ? 'This replaces wording of an existing reply. Do not repeat or create financial/calendar actions.' : privateBankPrompt(isGroup ? 'the named sender of each reply (an established group member)' : contactName) + (isPhoneAppInstalled('bank') ? ' Put payments in that sender\'s reply object.' : '') + (isPhoneAppInstalled('calendar') ? ' Optional "plans" in that reply records only a newly confirmed agreement from this conversation: {"date":"DD.MM.YYYY","time":"HH:MM","text":"specific plan","who":"user|char|both"}. To explicitly cancel/complete/reschedule a plan already discussed here, use its exact text with "status":"cancelled|done|open" and date/time when known. Suggestions and time passing are not completion; never invent user actions or repeat recorded plans.' : '')}
 ${uiLangLine()}
 Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender","text":"message"${isPhoneAppInstalled('bank')?',"bank":[]':''}${isPhoneAppInstalled('calendar')?',"plans":[]':''}}]}.`;
-    const raw = await socialGen(prompt, { app: phoneAppForThread(threadKey || contactName), maxTokens: 2200, image, prefill: '{"photo_description":"' });
+    const raw = await socialGen(prompt, { app: phoneAppForThread(threadKey || contactName), maxTokens: 2200, image: separatePhoto ? null : image, prefill: '{"photo_description":"' });
     if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) throw Object.assign(new Error('Запрос отменён'), { name: 'AbortError' });
     const obj = parseJsonObject(raw);
     if (!obj || !Array.isArray(obj.replies)) throw new Error('Не удалось прочитать ответ SMS');
@@ -1654,7 +1675,7 @@ Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender",
             plans: isPhoneAppInstalled('calendar') && !regenerate && Array.isArray(reply.plans) ? reply.plans.slice(0, 5) : [],
         };
     }).filter(reply => reply.from && (reply.text || reply.forward || reply.photo)).slice(0, 5);
-    return { desc: String(obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000), replies };
+    return { desc: String(separatePhoto || obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000), replies };
 }
 
 // Толерантный парс JSON-ОБЪЕКТА из ответа модели
@@ -2037,15 +2058,17 @@ Format: [{"author":"Имя","handle":"@handle","text":"...","type":"contact|rand
 export async function generateAuthorReply(kind, item, userText, replyTo = null) {
     requirePhoneApp(kind);
     const owner=getMeta(),isIg=kind==='ig';
+    const separatePhoto = isIg ? await prepareSeparatePhoto(item) : false;
     const prompt = `${await taskHeader(`write ONE short social-media reply as the character ${item.author}.`,{contactNames:[item.author]})}
 ${item.author} posted this ${kind === 'tw' ? 'tweet' : 'Instagram post'}: "${kind === 'tw' ? item.text : (item.caption || item.imgDesc)}"
+${separatePhoto ? `Visible photo contents: ${JSON.stringify(item.imgDesc)}.` : ''}
 ${getUserName()} replied to it: "${userText}"
 
 Write ${item.author}'s reply to ${getUserName()}: ${isIg?'1–2 complete sentences, about 350 characters':'max 280 chars'}, in-character (use the roleplay excerpt to match their voice), natural social media tone, NO emojis. Finish the thought and the final sentence.
 Output ONLY the reply text — no quotes, no labels, no JSON, no HTML comments, no <think>.
 ${uiLangLine()}`;
 
-    const raw = (await socialGen(prompt, { app: kind, maxTokens: isIg?600:256, image: (kind === 'ig' && item.image && (getSettings().visionInComments || !item.imgDesc)) ? item.image : null })).trim()
+    const raw = (await socialGen(prompt, { app: kind, maxTokens: isIg?600:256, image: (!separatePhoto && kind === 'ig' && item.image && (getSettings().visionInComments || !item.imgDesc)) ? item.image : null })).trim()
         .replace(/<!--[\s\S]*?-->/g, '')
         .replace(/^["'«]|["'»]$/g, '').trim();
     if (!raw||getMeta()!==owner) return null;
@@ -2315,10 +2338,11 @@ Format: [{"author":"Имя","handle":"@nick","text":"...","reply_to":""}]`;
 // одним запросом (картинка уходит в него один раз).
 export async function generateMyChannelFeedback(channel, post) {
     requirePhoneApp('chans');
-    const wantDesc = !!post.image && !post.imgDesc;
+    const separatePhoto = await prepareSeparatePhoto(post);
+    const wantDesc = !separatePhoto && !!post.image && !post.imgDesc;
     const prompt = `${await taskHeader(`react to the post ${getUserName()} just published in their own channel «${channel.name}».`)}
 Channel: «${channel.name}»${channel.desc ? ` — ${channel.desc}` : ''}, ${channel.subs} subscribers.
-Post: ${post.text || post.imgDesc || '(photo)'}${post.image ? ' (the ACTUAL image is attached — look at it and react to what you see)' : ''}
+Post: ${post.text || post.imgDesc || '(photo)'}${post.image && !separatePhoto ? ' (the ACTUAL image is attached — look at it and react to what you see)' : ''}${separatePhoto ? `\nVisible photo contents: ${JSON.stringify(post.imgDesc)}` : ''}
 ${contactsBlock()}
 Return:
 ${wantDesc ? '"photo" — one sentence describing what is ACTUALLY on the attached image.\n' : ''}"reactions" — 1-3 of ${CHAN_REACT_LINE}, with a plausible count each: [{"emoji":"🔥","n":24}]
@@ -2330,7 +2354,7 @@ ${JSON_RULES}
 Format: [{${wantDesc ? '"photo":"...",' : ''}"reactions":[{"emoji":"🔥","n":24}],"comments":[{"author":"Имя","handle":"@nick","text":"...","reply_to":""}],"dms":[{"from":"Имя","text":"..."}],"new_subs":12}]`;
     const arr = await socialGenArray(prompt+'\nSOCIAL WRITING EDITOR RULES:\n'+socialPromptExtras(getSettings(),'channels'), { app: 'chans',
         maxTokens: 1800,
-        image: post.image || null,
+        image: separatePhoto ? null : post.image || null,
         prefill: wantDesc ? '[{"photo":"' : '[{"reactions":',
     });
     return Array.isArray(arr) ? arr[0] : null;
@@ -2579,7 +2603,8 @@ export async function generateIgComments(post) {
     requirePhoneApp('ig');
     const owner=getMeta();
     // Экономия: описание есть → фото не прикладываем (галочка visionInComments переопределяет)
-    const willAttach = !!post.image && (getSettings().visionInComments || !post.imgDesc);
+    const separatePhoto = await prepareSeparatePhoto(post);
+    const willAttach = !separatePhoto && !!post.image && (getSettings().visionInComments || !post.imgDesc);
     // Комбо-режим: фото приложено и описания нет → просим В ТОМ ЖЕ запросе
     // и описание, и комменты (одна картинка в API вместо двух)
     const wantDesc = willAttach && !post.imgDesc;
@@ -2996,7 +3021,7 @@ USER PREFERENCES: ${JSON.stringify(String(contact.description||'').slice(0,1400)
 Preserve established age, gender, face, hair, eyes and distinctive traits. Apply the user's requested appearance changes. If traits are unknown, choose a coherent appearance fitting this character and setting; do not copy another character. Use a normal clothed head-and-shoulders portrait, one person, simple background, readable face, no collage, text, phone UI or watermark. Do not describe story actions or changing moods. The appearance will be reused for later photos.
 Return JSON only, both fields in English: {"appearance":"stable visible appearance, at most 900 characters","tags":"comma-separated Danbooru-style tags for this exact portrait, at most 900 characters"}.`;
     if(!current())throw new ImageGenCancelled();
-    const result=parseJsonObject(await socialGen(prompt,{maxTokens:1000,prefill:'{"appearance":"'}));
+    const result=parseJsonObject(await socialGen(prompt,{imageText:true,maxTokens:1000,prefill:'{"appearance":"'}));
     if(!current())throw new ImageGenCancelled();
     const appearance=String(result?.appearance||'').trim().slice(0,1800),tagList=String(result?.tags||'').split(',').map(value=>value.trim().toLowerCase()).filter(value=>value&&/^[a-z0-9_ ().:+\-/]+$/i.test(value)),tags=[...new Set(tagList)].join(', ').slice(0,1800);
     if(!appearance||tagList.length<3)throw new Error('Не удалось составить внешность и теги контакта. Можно повторить.');
@@ -3266,7 +3291,7 @@ ${post.kind==='shop'&&post.tryOn?'- This is a clothing fitting on the specified 
 ${who} ${nsfw}
 Output ONLY the comma-separated tags.`;
     try {
-        const raw = await socialGen(prompt, { maxTokens: 400 });
+        const raw = await socialGen(prompt, { imageText: true, maxTokens: 400 });
         const tags = String(raw || '')
             .replace(/<!--[\s\S]*?-->/g, '')
             .replace(/^[^:]*tags?:\s*/i, '')

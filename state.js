@@ -88,6 +88,8 @@ const defaultSettings = () => ({
     imageGenBlockKey: '',
     // Реальный бюджет генерации телефона. 0 = пресет выбранного профиля / текущий API.
     socialMaxTokens: 0,
+    imageTextProfileId: '', // '' = phone's text connection
+    imageTextMaxTokens: 0, // 0 = selected image preset or phone limit
     // Квадрат 1:1 для инста-постов
     imageGenSquare: true,
     // Промпт-префикс картинок (стиль/кадр). Описание поста и запрет рисовать

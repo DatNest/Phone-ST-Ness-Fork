@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveClockTokenLimit,resolvePhoneTokenLimit,normalizePhoneTokenLimit} from '../clock-token-limit.js';
+import {resolveClockTokenLimit,resolvePhoneTokenLimit,normalizePhoneTokenLimit,imageTextConnection} from '../clock-token-limit.js';
 test('inherits named connection preset or live ST generation limit',()=>{
  const ctx={mainApi:'openai',chatCompletionSettings:{openai_max_tokens:4096},extensionSettings:{connectionManager:{profiles:[{id:'a',api:'custom',preset:'fast'},{id:'b',api:'text',preset:'local'},{id:'c',api:'custom'}]}},CONNECT_API_MAP:{custom:{selected:'openai'},text:{selected:'textgenerationwebui'}},getPresetManager:type=>({getCompletionPresetByName:()=>type==='openai'?{openai_max_tokens:8192}:{genamt:1024}})};
  assert.equal(resolveClockTokenLimit(ctx,'a',300),8192);
@@ -26,4 +26,11 @@ test('phone max_tokens uses an exact override, or inherits the selected preset d
  for(const invalid of ['',-1,NaN,Infinity,'bad',Number.MAX_SAFE_INTEGER+1])assert.equal(normalizePhoneTokenLimit(invalid),0);
  assert.equal(normalizePhoneTokenLimit('8193'),8193);
  assert.throws(()=>resolvePhoneTokenLimit(ctx,'missing',300,0));
+});
+
+test('image text profile and token budget are independent from phone social generation',()=>{
+ assert.deepEqual(imageTextConnection({socialProfileId:'chat',socialMaxTokens:4000}),{profileId:'chat',configured:4000});
+ assert.deepEqual(imageTextConnection({socialProfileId:'chat',socialMaxTokens:4000,imageTextProfileId:'vision',imageTextMaxTokens:0}),{profileId:'vision',configured:0});
+ assert.deepEqual(imageTextConnection({socialProfileId:'chat',socialMaxTokens:4000,imageTextProfileId:'vision',imageTextMaxTokens:8192}),{profileId:'vision',configured:8192});
+ assert.deepEqual(imageTextConnection({socialProfileId:'chat',socialMaxTokens:4000,imageTextMaxTokens:1234}),{profileId:'chat',configured:1234});
 });

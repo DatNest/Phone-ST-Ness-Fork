@@ -26,6 +26,12 @@ export function normalizePhoneTokenLimit(value) {
     const n = Math.trunc(Number(value));
     return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
+export function imageTextConnection(settings) {
+    const profileId = settings.imageTextProfileId || settings.socialProfileId || '';
+    const configured = normalizePhoneTokenLimit(settings.imageTextMaxTokens)
+        || (settings.imageTextProfileId ? 0 : normalizePhoneTokenLimit(settings.socialMaxTokens));
+    return { profileId, configured };
+}
 export function resolvePhoneTokenLimit(ctx, profileId, amountGen, configured) {
     return normalizePhoneTokenLimit(configured) || resolveClockTokenLimit(ctx, profileId, amountGen);
 }
