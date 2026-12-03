@@ -1,6 +1,8 @@
 import { normalizePhoneSpaces } from './phone-text.js';
 import { getMeta, getThread, getSettings, phoneActivityAllowed, stripThink, resolveContactKey, contactOriginalName, getRpDateTime } from './state.js';
 import { logReq } from './debug-log.js';
+import {phoneActivityContext} from './phone-activity-context.js';
+import {groupNotesPrompt} from './group-sms-core.js';
 import { publicRoleplayMessage, privateRoleplayText, privateThreadTurns } from './private-context.js';
 
 function clip(value,limit){
@@ -10,15 +12,18 @@ function clip(value,limit){
 }
 function plain(value){return normalizePhoneSpaces(stripThink(String(value||''))).replace(/<!--[\s\S]*?-->/g,'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'').trim();}
 function cardName(card){return String(card?.name||card?.data?.name||'').trim();}
-function characterCards(ctx,key){
+function characterCards(ctx,key,phoneMembers=[]){
     const list=Array.isArray(ctx.characters)?ctx.characters:[];
     const active=ctx.characterId!==undefined&&ctx.characterId!==null?list[ctx.characterId]:null;
     const group=ctx.groupId?(ctx.groups||[]).find(g=>String(g.id)===String(ctx.groupId)):null;
     const members=group?list.filter(c=>(group.members||[]).includes(c.avatar)):[];
     // Only cards in this roleplay are relevant; a namesake in another chat is not this contact.
     const available=[...new Set([active,...members].filter(Boolean))];
-    const recipient=available.find(c=>resolveContactKey(cardName(c))===key);
-    return [...new Set([recipient,active,...(active||recipient?[]:members.slice(0,3))].filter(Boolean))].map(card=>({card,index:list.indexOf(card),recipient:card===recipient}));
+    const recipientKeys=new Set(phoneMembers.length?phoneMembers.map(resolveContactKey):[key]);
+    const recipients=available.filter(c=>recipientKeys.has(resolveContactKey(cardName(c))));
+    // Exact unique named card when a phone participant is outside the ST group.
+    for(const k of recipientKeys){if(recipients.some(c=>resolveContactKey(cardName(c))===k))continue;const matches=list.filter(c=>resolveContactKey(cardName(c))===k);if(matches.length===1)recipients.push(matches[0]);}
+    return [...new Set([...recipients,active,...(active||recipients.length?[]:members.slice(0,3))].filter(Boolean))].map(card=>({card,index:list.indexOf(card),recipient:recipients.includes(card)}));
 }
 function substitute(ctx,text,name){
     try{
@@ -95,7 +100,7 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     };
     check();
     const original=contactOriginalName(key,contact.originalName||contact.name),label=thread?.name||contact.name||original;
-    const items=characterCards(ctx,key),cards=items.map(item=>({item,fields:fieldsFor(ctx,item)}));
+    const items=characterCards(ctx,key,members),cards=items.map(item=>({item,fields:fieldsFor(ctx,item)}));
     const sub=text=>substitute(ctx,text,ctx.name2||original),history=recentHistory(ctx),summary=memory(ctx);
     let persona='';
     try{persona=ctx.getCharacterCardFields?.()?.persona||sub('{{persona}}');}catch{/* No card API on older hosts. */}
@@ -112,6 +117,9 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     if(summary)blocks.push('=== EXISTING STORY SUMMARY / MEMORY ===\n'+summary);
     if(history.text)blocks.push('=== RECENT ROLEPLAY HISTORY — chronological, up to 40 messages ===\n'+history.text);
     if(includeSms&&thread?.messages.length)blocks.push('=== PRIVATE MESSAGES WITH THIS CONTACT — forwarded excerpts do not grant access to the source chat ===\n'+sms);
+    const activity=phoneActivityContext({actors:members.length?members:[original],excludeThread:medium==='sms'||includeSms?key:'',excludeDirect:medium==='direct',budget:14000});
+    if(activity)blocks.push(activity);
+    if(members.length&&thread?.notes)blocks.push(groupNotesPrompt(thread));
     let lore='';
     try{
         const {getWorldInfoPrompt}=await import('../../../world-info.js');
@@ -129,7 +137,7 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     const time=getRpDateTime();
     if(time)blocks.push('=== CURRENT IN-WORLD TIME ===\n'+JSON.stringify(time)+'. This is the roleplay clock; do not replace it with the computer date.');
     blocks.push('KNOWLEDGE AND CONTINUITY: The story history is author context, not a public news feed. Remember scenes this participant personally lived through, including private conversations, established relationships, commitments and recent shared events. Do not treat the recipient as an outsider to their own story. Facts about absent people, private thoughts and other phone threads are not automatically known. Own app history is supplied separately; forwarded excerpts reveal only the attached lines. When another character’s card supplies background, do not adopt that character’s identity. Never invent a past event to fill missing context.');
-    logReq('контекст '+channel,'карточки: '+cards.length+' · история: '+history.count+' сообщ. · память: '+(summary?'да':'нет')+' · лорбук: '+lore.length+' симв.');
+    logReq('контекст '+channel,'карточки: '+cards.length+' · история: '+history.count+' сообщ. · память: '+(summary?'да':'нет')+' · лорбук: '+lore.length+' симв. · память телефона: '+activity.length+' симв.');
     return blocks.filter(Boolean).join('\n\n');
 }
 

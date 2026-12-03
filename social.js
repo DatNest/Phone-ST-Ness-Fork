@@ -1,4 +1,7 @@
 import { rpToday } from './plans.js';
+import {phoneActivityContext} from './phone-activity-context.js';
+import {archivePublicPosts} from './phone-activity-core.js';
+import {groupNotesPrompt} from './group-sms-core.js';
 import {runHistoryHarvester} from './history-harvest-cache.js';
 import {withPhoneReadBatch} from './state.js';
 import { profileSourcesPrompt } from './profile-source-core.js';
@@ -596,8 +599,8 @@ function harvestSocialTagsUncached() {
 }
 
 function trimFeeds(s) {
-    if (s.tweets.length > MAX_TWEETS) s.tweets = s.tweets.slice(0, MAX_TWEETS);
-    if (s.igPosts.length > MAX_IG_POSTS) s.igPosts = s.igPosts.slice(0, MAX_IG_POSTS);
+    if (s.tweets.length > MAX_TWEETS){archivePublicPosts(s,'tw',s.tweets.slice(MAX_TWEETS));s.tweets=s.tweets.slice(0,MAX_TWEETS);}
+    if (s.igPosts.length > MAX_IG_POSTS){archivePublicPosts(s,'ig',s.igPosts.slice(MAX_IG_POSTS));s.igPosts=s.igPosts.slice(0,MAX_IG_POSTS);}
 }
 
 // ═══ Действия юзера ═══
@@ -1686,7 +1689,7 @@ async function prepareSeparatePhoto(post) {
 
 // SMS uses an isolated request: never let a recipient read other phone threads
 // through Tavern's full-history generation pipeline. Vision shares this path.
-export async function generatePrivateSmsReply({ threadKey, contactName, isGroup = false, members = [], messages, image = null, regenerate = false }) {
+export async function generatePrivateSmsReply({ threadKey, contactName, isGroup = false, members = [], messages, image = null, regenerate = false, groupEvent = null }) {
     requirePhoneApp(phoneAppForThread(threadKey || contactName));
     if (!phoneActivityAllowed()) throw Object.assign(new Error('Входящие отключены'), { name: 'AbortError' });
     const owner = getMeta();
@@ -1701,12 +1704,13 @@ export async function generatePrivateSmsReply({ threadKey, contactName, isGroup 
         {medium:'sms',includeSms:false,members:isGroup?members:[],utterance:JSON.stringify(turns.at(-1) || {})});
     if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) throw Object.assign(new Error('Запрос отменён'), { name: 'AbortError' });
     const prompt = `${header}
-OWN SMS HISTORY (chronological; this is the only private conversation available): ${JSON.stringify(turns)}
+OWN SMS HISTORY (chronological; this is the current conversation, additional actor-scoped memories above are not shared knowledge): ${JSON.stringify(turns)}
+${isGroup?groupNotesPrompt(thread,groupEvent):''}
 These app messages supplement the roleplay history above. Remember this participant's own story scenes and established relationship when answering. Forwarded messages disclose ONLY the excerpts in "shared.messages". Do not assume omitted lines, quote unshared wording, or read the source conversation. A plausible inference must remain an inference. Background story guides the author; each speaker only knows what they witnessed or were told.
 ${separatePhoto ? `The current photo has been analyzed by a vision model. Visible contents: ${JSON.stringify(separatePhoto)}. React to these visible details; do not invent additional contents.` : image ? 'The current photo is ATTACHED. Describe visible contents in "photo_description" and react to what you see.' : 'No current photo is attached. Keep "photo_description" empty; do not invent its contents.'}
-Write 1-5 natural short messages to the latest user entry, without narration, user actions, HTML or phone tags. ${isGroup ? 'Only established listed group members may reply; "from" is the member name.' : `Every reply has "from":${JSON.stringify(contactName)}.`} If unavailable or unwilling, return "replies":[]. Voice entries are transcripts the speaker hears.
+Write 1-5 natural short messages ${groupEvent?'reacting to the current membership event':'responding to the current conversation'}, without narration, user actions, HTML or phone tags. ${isGroup ? 'Only established listed group members may reply; "from" is the member name. Members may talk to each other, not only to the persona. Do not force every member to speak.' : `Every reply has "from":${JSON.stringify(contactName)}.`} If unavailable or unwilling, return "replies":[]. Voice entries are transcripts the speaker hears.
 Optional "voice":true marks a spoken transcript; "photo":"visible scene" describes an MMS the speaker actually sends. Optional "forward":{"app":"msg","messages":[{"author":"original speaker","text":"shared line"}]} may share excerpts from the replying character's own correspondence, consistent with established events. It never grants access to another phone.
-${regenerate ? 'This replaces wording of an existing reply. Do not repeat or create financial/calendar actions.' : privateBankPrompt(isGroup ? 'the named sender of each reply (an established group member)' : contactName) + (isPhoneAppInstalled('bank') ? ' Put payments in that sender\'s reply object.' : '') + (isPhoneAppInstalled('calendar') ? ' Optional "plans" in that reply records only a newly confirmed agreement from this conversation: {"date":"DD.MM.YYYY","time":"HH:MM","text":"specific plan","who":"user|char|both"}. To explicitly cancel/complete/reschedule a plan already discussed here, use its exact text with "status":"cancelled|done|open" and date/time when known. Suggestions and time passing are not completion; never invent user actions or repeat recorded plans.' : '')}
+${groupEvent ? 'Membership reaction only. No payments, calendar changes or new membership actions.' : regenerate ? 'This replaces wording of an existing reply. Do not repeat or create financial/calendar actions.' : privateBankPrompt(isGroup ? 'the named sender of each reply (an established group member)' : contactName) + (isPhoneAppInstalled('bank') ? ' Put payments in that sender\'s reply object.' : '') + (isPhoneAppInstalled('calendar') ? ' Optional "plans" in that reply records only a newly confirmed agreement from this conversation: {"date":"DD.MM.YYYY","time":"HH:MM","text":"specific plan","who":"user|char|both"}. To explicitly cancel/complete/reschedule a plan already discussed here, use its exact text with "status":"cancelled|done|open" and date/time when known. Suggestions and time passing are not completion; never invent user actions or repeat recorded plans.' : '')}
 ${uiLangLine()}
 Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender","text":"message"${isPhoneAppInstalled('bank')?',"bank":[]':''}${isPhoneAppInstalled('calendar')?',"plans":[]':''}}]}.`;
     const raw = await socialGen(prompt, { app: phoneAppForThread(threadKey || contactName), maxTokens: 2200, image: separatePhoto ? null : image, prefill: '{"photo_description":"' });
@@ -1720,8 +1724,8 @@ Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender",
             forward: messageForward(reply.forward),
             ...(reply.voice ? { voice: true } : {}),
             ...(reply.photo ? { photo: String(reply.photo).slice(0, 1000) } : {}),
-            bank: isPhoneAppInstalled('bank') && !regenerate && Array.isArray(reply.bank) ? reply.bank.slice(0, 5) : [],
-            plans: isPhoneAppInstalled('calendar') && !regenerate && Array.isArray(reply.plans) ? reply.plans.slice(0, 5) : [],
+            bank: isPhoneAppInstalled('bank') && !regenerate && !groupEvent && Array.isArray(reply.bank) ? reply.bank.slice(0, 5) : [],
+            plans: isPhoneAppInstalled('calendar') && !regenerate && !groupEvent && Array.isArray(reply.plans) ? reply.plans.slice(0, 5) : [],
         };
     }).filter(reply => reply.from && (reply.text || reply.forward || reply.photo)).slice(0, 5);
     return { desc: String(separatePhoto || obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000), replies };
@@ -1934,6 +1938,8 @@ async function taskHeader(what, { publicOnly = false, contactNames = [], brief =
     if (narratorMode()) blocks.push(narratorGuidance({ publicOnly }));
     const recurring = recurringSocialAccounts();
     if(recurring) blocks.push('ESTABLISHED SOCIAL ACCOUNTS (reuse selectively, NEVER create a contact or secret knowledge just because listed):\n'+recurring+'\nCarry their identity, stable handle and established personality across appearances. Favor pinned accounts when relevant, but still include some fresh strangers.');
+    const activity=phoneActivityContext({actors:contactNames,includePrivate:!publicOnly&&contactNames.length>0,budget:brief?2400:10000});
+    if(activity)blocks.push(activity);
     const history = rpContextBlock(brief ? 3 : rich ? 24 : 12, { publicOnly });
     if (history) blocks.push('RECENT STORY:\n' + history);
     blocks.push('SETTING: use the established place, era, season, institutions, names and technology. Output language does not determine country. If evidence is absent, keep details neutral.');
@@ -2069,7 +2075,7 @@ For quote-retweets: {"author":"...","handle":"...","text":"their commentary","ty
         rememberSocialAccount(tw,{source:'twitter'});
         added++;
     }
-    if(added){s.tweets=feed.sort((a,b)=>b.time-a.time);trimFeeds(s);saveMeta();}
+    if(added){if(refresh){const ids=new Set(feed.map(p=>p.id));archivePublicPosts(s,'tw',s.tweets.filter(p=>!ids.has(p.id)));}s.tweets=feed.sort((a,b)=>b.time-a.time);trimFeeds(s);saveMeta();}
     return added;
 }
 
@@ -2141,14 +2147,14 @@ export async function generateReplyToComment(kind, item, targetComment, userText
     const owner=getMeta(),isIg=kind==='ig';
     const authorName = targetComment.author;
     const ak = targetComment.ak;
-    const isContact = typeof ak === 'string' && ak.startsWith('contact:');
+    const isContact = typeof ak === 'string' && (ak.startsWith('contact:')||ak.startsWith('cast:'));
     if (!isContact) return null; // рандомные аккаунты не отвечают
     const separatePhoto = isIg ? await prepareSeparatePhoto(item) : false;
 
     const postDesc = kind === 'tw'
         ? `tweet by ${item.author}: "${item.text}"`
         : `Instagram post by ${item.author}: "${item.caption || item.imgDesc}"`;
-    const prompt = `${await taskHeader(`write ONE short social-media reply as the character ${authorName}.`)}
+    const prompt = `${await taskHeader(`write ONE short social-media reply as the character ${authorName}.`,{contactNames:[authorName]})}
 ${postDesc}
 ${separatePhoto ? `Visible photo contents: ${JSON.stringify(item.imgDesc)}.` : ''}
 ${authorName} commented: "${targetComment.text}"
@@ -2207,7 +2213,7 @@ Format: [{"author":"Имя","photo":"описание кадра","caption":"...
         rememberSocialAccount(feed[0],{source:'instagram'});
         added++;
     }
-    if(added){s.igPosts=feed.sort((a,b)=>b.time-a.time);trimFeeds(s);saveMeta();}
+    if(added){if(refresh){const ids=new Set(feed.map(p=>p.id));archivePublicPosts(s,'ig',s.igPosts.filter(p=>!ids.has(p.id)));}s.igPosts=feed.sort((a,b)=>b.time-a.time);trimFeeds(s);saveMeta();}
     return added;
 }
 
@@ -4221,7 +4227,8 @@ export async function generateNpcInitiativeMessage({contact,reason,story,storyTi
     const prompt=`Compose ONE plausible SMS initiated by this specific established roleplay contact. They have decided to write for this grounded reason: ${JSON.stringify(reason||'a small everyday reason')}.
 
 Contact identity: ${JSON.stringify(contact)}
-Their own actual phone exchange with the player (chronological; no other private threads): ${JSON.stringify(ownMessages)}
+Their own actual phone exchange with the player (chronological): ${JSON.stringify(ownMessages)}
+${phoneActivityContext({actors:[contact.originalName||contact.name||contact],excludeThread:contact.key||'',budget:8000})}
 Current RP time: ${JSON.stringify(storyTime||'not specified')}
 Recent RP scenes (chronological):
 ${story}

@@ -1,4 +1,4 @@
-import { getMeta, getThread, resolveContactKey, renameContact, addManualContact, saveMeta, isSmsBlocked, randomNumber } from './state.js';
+import { getMeta, getThread, resolveContactKey, renameContact, addManualContact, saveMeta, isSmsBlocked, randomNumber, saveGroupNotes } from './state.js';
 import { getContactAvatar, setContactAvatar, handleFor, setContactHandle, compressImage } from './social.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
@@ -19,6 +19,7 @@ export function openThreadProfile(screen,thread,api){
         '<button type="button" data-profile-wall title="'+L('Оформление чата','Chat appearance')+'" aria-label="'+L('Оформление чата','Chat appearance')+'">'+I('fa-image')+'</button></div></div>'+
         '<div class="gp-profile-fields"><label>'+L('Имя в твоих контактах','Your saved name')+'<input id="gp-profile-name" maxlength="60" value="'+esc(t.name)+'"></label>'+
         (!t.isGroup?'<label>'+L('Ник','Handle')+'<input id="gp-profile-handle" maxlength="21" value="'+esc(handle)+'"></label><label>'+L('Номер телефона','Phone number')+'<div class="gp-profile-number-row"><input id="gp-profile-number" maxlength="60" value="'+esc(t.number)+'"><button type="button" id="gp-profile-number-generate" title="'+L('Сгенерировать номер','Generate number')+'" aria-label="'+L('Сгенерировать номер','Generate number')+'">'+I('fa-rotate-right')+'</button></div></label>':'')+
+        (t.isGroup?'<label>'+L('Заметка чата для ИИ','Group notes for AI')+'<textarea id="gp-group-notes" rows="5" maxlength="6000" placeholder="'+L('Тема, отношения участников, общие шутки, о чём говорить…','Topic, relationships, shared jokes, conversation focus…')+'">'+esc(t.notes||'')+'</textarea><small>'+L('Только в запросах этой группы. Участники не получают заметку как сообщение.','Only in this group’s model requests. Not sent as a chat message.')+'</small></label>':'')+
         '<button class="gp-web-primary" id="gp-profile-save">'+L('Сохранить изменения','Save changes')+'</button></div>'+
         '<div class="gp-profile-actions">'+(!t.isGroup?'<button data-profile-legacy="gp-sms-block">'+I(isSmsBlocked(t.key)?'fa-lock-open':'fa-ban')+' '+L(isSmsBlocked(t.key)?'Разблокировать SMS':'Заблокировать SMS',isSmsBlocked(t.key)?'Unblock SMS':'Block SMS')+'</button>':'<button data-profile-legacy="gp-add-member">'+I('fa-user-plus')+' '+L('Добавить участника','Add a member')+'</button><button data-profile-legacy="gp-kick-member">'+I('fa-user-minus')+' '+L('Убрать участника','Remove a member')+'</button>')+
         (screen.querySelector('#gp-tin-open')?'<button data-profile-legacy="gp-tin-open">'+I('fa-fire')+' '+L('Анкета в Тиндере','Dating profile')+'</button>':'')+
@@ -41,6 +42,7 @@ export function openThreadProfile(screen,thread,api){
     shade.querySelector('#gp-profile-save').onclick=()=>{
         if(getMeta()!==root)return;
         const name=shade.querySelector('#gp-profile-name').value.trim();renameContact(t.key,name);
+        if(t.isGroup)saveGroupNotes(t.key,shade.querySelector('#gp-group-notes').value);
         if(!t.isGroup){
             const nick=shade.querySelector('#gp-profile-handle').value.trim();if(nick!==handle)setContactHandle(t.key,nick);
             const number=shade.querySelector('#gp-profile-number').value.trim();

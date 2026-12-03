@@ -2260,6 +2260,7 @@ function renderThread(screen) {
     let lastDay = '';
     for (let mi = 0; mi < t.messages.length; mi++) {
         const m = t.messages[mi];
+        if(m.groupEvent){bubbles+='<div class="gp-group-event"><span>'+esc(m.text)+(m.rpTime?' · '+esc(m.rpTime):'')+'</span></div>';continue;}
         if (m.time) {
             const day = `${m.time.getDate()}.${m.time.getMonth()}.${m.time.getFullYear()}`;
             if (day !== lastDay) {
@@ -2492,7 +2493,7 @@ function renderThread(screen) {
             const gone = [...overlay.querySelectorAll('input:checked')].map(i => i.value);
             if (!gone.length) { close(); return; }
             const left = members.filter(m => !gone.includes(m));
-            updateGroupMembers(t.key, left);
+            const event=updateGroupMembers(t.key, left);
             // Ролевая должна знать: человека убрали из чата, а не он сам ушёл
             try {
                 logSocialToChat(`${getUserName()} убирает из группового чата «${t.name}»: ${gone.join(', ')}`);
@@ -2501,14 +2502,15 @@ function renderThread(screen) {
             close();
             render();
             toast(`Убрали: ${gone.join(', ')}`, 'fa-user-minus');
+            if(event)void reactToGroupEvent(t.key,event);
         });
     });
 
     // Добавить участника из телефонной книги в групповой чат
     screen.querySelector('#gp-add-member')?.addEventListener('click', () => {
         const allContacts = getThreadList().filter(x => !x.isGroup);
-        const currentMembers = new Set((t.members || []).map(m => keyOf(m)));
-        const available = allContacts.filter(c => !currentMembers.has(keyOf(c.name)));
+        const currentMembers = new Set((t.members || []).map(resolveContactKey));
+        const available = allContacts.filter(c => !currentMembers.has(c.key));
         if (!available.length) {
             toast('Все контакты уже в чате', 'fa-circle-check');
             return;
@@ -2517,7 +2519,7 @@ function renderThread(screen) {
         const overlay = document.createElement('div');
         overlay.className = 'gp-member-overlay';
         const list = available.map(c =>
-            `<label class="gp-member-check"><input type="checkbox" value="${esc(c.name)}"><span>${esc(c.name)}</span></label>`
+            `<label class="gp-member-check"><input type="checkbox" value="${esc(c.originalName||c.name)}"><span>${esc(c.name)}</span></label>`
         ).join('');
         overlay.innerHTML = `
             <div class="gp-member-overlay-panel">
@@ -2535,11 +2537,12 @@ function renderThread(screen) {
             const selected = [...overlay.querySelectorAll('input:checked')].map(i => i.value);
             if (!selected.length) { toast('Выбери хотя бы одного', 'fa-circle-exclamation'); return; }
             const newMembers = [...(t.members || []), ...selected];
-            updateGroupMembers(t.key, newMembers);
+            const event=updateGroupMembers(t.key, newMembers);
             overlay.remove();
             updatePhoneInjection();
             toast(`Добавлено: ${selected.join(', ')}`, 'fa-user-plus');
             render();
+            if(event)void reactToGroupEvent(t.key,event);
         });
     });
 
@@ -2684,11 +2687,26 @@ function renderThread(screen) {
 }
 
 // ── Перегенерация последнего ответа персонажа (замена свайпа для скрытых смс) ──
+async function reactToGroupEvent(key,event){
+    if(sending||!phoneActivityAllowed()){toast('Событие сохранено. Реакцию можно запросить кнопкой повтора.','fa-circle-info');return;}
+    const owner=getMeta(),version=getSettings().phoneActivityVersion,thread=getThread(key);
+    if(!thread?.members?.length)return;
+    sending=true;typingKey=key;render();
+    try{const reply=await generatePrivateSmsReply({threadKey:key,contactName:thread.originalName,isGroup:true,members:thread.members,groupEvent:event});
+        if(getMeta()!==owner||!phoneActivityAllowed(version))return;
+        const live=getThread(key);if(!live)return;
+        reply.replies=reply.replies.filter(r=>live.members.some(n=>resolveContactKey(n)===resolveContactKey(r.from)));
+        if(reply.replies.length)await insertGhostReply(live.originalName,privateSmsReplyTags(live,reply));
+        updatePhoneInjection();
+    }catch(error){if(error.name!=='AbortError')toast('Не удалось получить реакцию участников — можно повторить','fa-circle-exclamation');}
+    finally{sending=false;typingKey=null;if(getMeta()===owner){render();updateFabBadge();}}
+}
 async function doRegen(key) {
     if (sending || !phoneActivityAllowed()) return;
     const owner = getMeta(), version = getSettings().phoneActivityVersion;
     const thread = getThread(key), last = thread?.messages.at(-1);
     if (!last) return;
+    if(last.groupEvent){await reactToGroupEvent(key,last.groupEvent);return;}
     // Rewriting an RP quotation as a phone tag would damage story text.
     if (last.rpInferred) { toast('Это SMS из RP. Для другого текста измени исходный RP-пост.', 'fa-circle-info'); return; }
     const ctx = SillyTavern.getContext(), source = ctx.chat?.[last.idx];

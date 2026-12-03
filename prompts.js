@@ -1,4 +1,5 @@
 import { isPhoneAppInstalled } from './state.js';
+import {phoneActivityContext} from './phone-activity-context.js';
 
 import { setExtensionPrompt, extension_prompt_types, extension_prompt_roles } from '../../../../script.js';
 import { getSettings, getMeta, scanChat, getBlockedSmsKeys, keyOf, EXT_NAME, getRoleplaySmsOptions, contactIdentityPrompt } from './state.js';
@@ -117,11 +118,8 @@ function buildPrompt() {
         if (isPhoneAppInstalled('ig')) parts.push('INSTAGRAM POST: an established new character post: <!--tel:insta:{"author":"CharacterName","photo":"visual description","caption":"caption"}-->. Never post for {{user}}.');
     }
     const add = producer => { try { const text = producer(); if (text) parts.push(text); } catch (e) { /* Optional app context. */ } };
+    add(() => phoneActivityContext({allRecentActors:true,budget:10000}));
     add(ofSubscriberContext);
-    add(() => {
-        const summary = getSocialActivitySummary();
-        return summary ? 'RECENT SOCIAL ACTIVITY (only followers/subscribers with access may know it):\n' + summary : '';
-    });
     add(() => {
         const pending = settings.socialSystems === false || !isPhoneAppInstalled('events') ? [] : pendingConsequences();
         return pending.length ? 'PENDING STORY CONSEQUENCES:\n' + pending.map(item =>

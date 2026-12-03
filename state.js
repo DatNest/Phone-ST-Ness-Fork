@@ -1,5 +1,6 @@
 import { readLocalStoryClock } from './story-clock-markers.js';
 import { effectiveMarkerProfile,usesSharedMarkers,changeMarkerScope,writeMarkerProfile } from './rp-marker-scope.js';
+import {cleanGroupNotes,uniqueMembers,membershipChange,groupEventText} from './group-sms-core.js';
 import { defaultSmsMarkers,smsMarkerConfig,markedSmsSnapshot,buildMarkedSmsSnapshot,recentSmsPosts,compileSmsTemplate,mergeMarkedSmsEntries } from './rp-sms-markers.js';
 import { smsReactions } from './sms-reactions.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
@@ -18,7 +19,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.32';
+export const GP_VERSION = '2.60.0-ness.33';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -612,10 +613,12 @@ function wasSmsBlockedAt(key, chatIndex) {
 }
 
 // ── Группы ──
-export function addGroup(name, members) {
+export function addGroup(name, members, notes='') {
     const m = getMeta();
     const id = 'g' + Date.now().toString(36);
-    m.groups.push({ id, name: String(name).trim(), members: (members || []).map(x => String(x).trim()).filter(Boolean) });
+    const clean=String(name).trim(),existing=m.groups.find(g=>keyOf(g.name)===keyOf(clean));
+    if(existing)return existing.id;
+    m.groups.push({ id, name:clean, members:uniqueMembers(members,resolveContactKey).filter(n=>!isUserName(n)), notes:cleanGroupNotes(notes),events:[] });
     saveMeta();
     return id;
 }
@@ -624,13 +627,22 @@ export function delGroup(groupKey) {
     m.groups = m.groups.filter(g => `group:${keyOf(g.name)}` !== groupKey);
     saveMeta();
 }
-export function updateGroupMembers(groupKey, members) {
-    const m = getMeta();
-    const g = m.groups.find(g => `group:${keyOf(g.name)}` === groupKey);
-    if (!g) return false;
-    g.members = (members || []).map(x => String(x).trim()).filter(Boolean);
-    saveMeta();
-    return true;
+function ensureGroupRecord(groupKey){
+    const m=getMeta();let g=m.groups.find(g=>'group:'+keyOf(g.name)===groupKey);
+    if(!g){const thread=getThread(groupKey);if(!thread?.isGroup)return null;addGroup(thread.originalName,thread.members);g=m.groups.find(g=>'group:'+keyOf(g.name)===groupKey);}
+    return g||null;
+}
+export function saveGroupNotes(groupKey,notes){
+    const g=ensureGroupRecord(groupKey);if(!g)return false;
+    g.notes=cleanGroupNotes(notes);saveMeta();return true;
+}
+export function updateGroupMembers(groupKey,members){
+    const g=ensureGroupRecord(groupKey);if(!g)return false;
+    const next=uniqueMembers(members,resolveContactKey).filter(n=>!isUserName(n)),change=membershipChange(g.members||[],next,resolveContactKey);
+    if(!change.joined.length&&!change.left.length)return null;
+    g.members=next;g.events=Array.isArray(g.events)?g.events:[];
+    const dt=getRpDateTime(),event={...change,id:'ge'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),idx:currentChatLength(),time:dt?.hours!==undefined?String(dt.hours).padStart(2,'0')+':'+String(dt.minutes||0).padStart(2,'0'):''};
+    g.events.push(event);saveMeta();return event;
 }
 
 // Версия метаданных: любое сохранение инвалидирует кэш scanChat
@@ -1645,7 +1657,8 @@ export function getThreadList() {
         const c = contacts.get(k);
         const t = threads.get(k);
         const g = groupByKey.get(k);
-        const msgs = t ? t.messages : [];
+        let msgs = t ? t.messages : [];
+        if(g?.events?.length){msgs=[...msgs,...g.events.map((event,i)=>({dir:'system',groupEvent:event,text:groupEventText(event),idx:event.idx,tagStart:-100000+i,eventId:event.id,rpTime:event.time}))].sort((a,b)=>a.idx-b.idx||(a.tagStart??0)-(b.tagStart??0));}
         const last = msgs.length > 0 ? msgs[msgs.length - 1] : null;
         const incomingMsgs = msgs.filter(m => m.dir === 'in');
         const incoming = incomingMsgs.length;
@@ -1668,6 +1681,7 @@ export function getThreadList() {
             numberKnown: Boolean(c?.numberKnown || c?.number),
             isGroup,
             members: g ? g.members : (isGroup ? [...new Set(msgs.filter(m => m.from).map(m => m.from))] : []),
+            notes:g?.notes||'', groupEvents:g?.events||[],
             last,
             lastIdx: last ? last.idx : -1,
             unread,

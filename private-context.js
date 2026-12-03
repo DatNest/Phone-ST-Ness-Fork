@@ -40,6 +40,7 @@ export function privateRoleplayText(message) {
 export function privateThreadTurns(messages, { user, peer, limit = 24 } = {}) {
     const rows = (messages || []).slice(-limit);
     return rows.map((message, index) => {
+        if(message.groupEvent)return {system:'membership_change',joined:message.groupEvent.joined||[],left:message.groupEvent.left||[]};
         const share = message.shot || message.share;
         const forward = messageForward(share);
         const shared = forward ? {
