@@ -366,7 +366,7 @@ export function enhancePhoneHome(screen,api){
         if(m.preview)m.preview.style.transition=m.grid.style.transition;
         m.grid.style.transform='translate3d('+end+'px,0,0)';
         if(m.preview)m.preview.style.transform='translate3d('+(end-m.direction*m.width)+'px,0,0)';
-        m.timer=setTimeout(()=>{if(pageMotion!==m)return;clearPageMotion();if(!home.isConnected)return;if(commit&&m.valid){state.page=next;repaint();}state.suppress=Date.now()+100;},duration);
+        m.timer=setTimeout(()=>{if(pageMotion!==m)return;clearPageMotion();if(!home.isConnected)return;if(commit&&m.valid){state.page=next;repaint();}state.suppress=Date.now()+100;api.refreshAfterGesture?.();},duration);
     }
     screen.addEventListener('contextmenu',e=>{if(e.target.closest('.gp-home-os'))e.preventDefault();},{signal});
     screen.addEventListener('pointerdown',e=>{
@@ -419,9 +419,9 @@ export function enhancePhoneHome(screen,api){
             finishPageDrag(next,commit);return;
         }
         const rerender=g.armed;if(g.armed||g.moved)state.suppress=Date.now()+180;cancelHomeGesture();
-        if(rerender){repaint();api.refreshAfterGesture?.();}
+        if(rerender)repaint();api.refreshAfterGesture?.();
     },{signal});
-    screen.addEventListener('pointercancel',()=>{const armed=gesture?.armed;cancelHomeGesture();if(armed)repaint();},{signal});
+    screen.addEventListener('pointercancel',()=>{const armed=gesture?.armed;cancelHomeGesture();if(armed)repaint();api.refreshAfterGesture?.();},{signal});
     screen.addEventListener('lostpointercapture',()=>{if(gesture){const armed=gesture.armed;cancelHomeGesture();if(armed)repaint();}},{signal});
     repaint();
 }

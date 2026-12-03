@@ -893,6 +893,7 @@ function tickClock() {
 // только мешают.
 const BLEED_SCREENS = new Set(['appstore','discord', 'dchannel', 'twitch', 'stream', 'mystream', 'igstory', 'ig', 'igview', 'ignew', 'ignewstory', 'igdms', 'igdm', 'igactivity', 'lock', 'browser', 'maps', 'phone', 'contacts', 'thread', 'bank', 'banktx', 'bankloan', 'bankmortgage', 'bankrec', 'chans', 'shop', 'shopcat']);
 
+let launcherRefreshPending=false;
 export function render() {
     const screen = document.getElementById('gp-screen');
     if (!screen || !isPhoneOpen()) return;
@@ -907,8 +908,9 @@ export function render() {
     const modal=screen.querySelector('.gp-phone-sheet-shade');
     if(modal&&modal.ownerRoot===getMeta()&&modal.dataset.phoneView===(currentScreen==='thread'?'thread:'+currentThreadKey:currentScreen))return;
     if(modal)closePhoneSheet(modal);
-    if (currentScreen === 'home' && homeInteractionBusy()) return;
+    if (currentScreen === 'home' && homeInteractionBusy()){launcherRefreshPending=true;return;}
     if(currentScreen==='lock'&&screen.querySelector('#gp-lock[data-gp-gesturing]'))return;
+    launcherRefreshPending=false;
     if (currentScreen !== 'home') disposePhoneHome(screen);
     if(currentScreen!=='thread'){clearThreadAppearance();disposeSmsReactions(screen);}
     if(currentScreen!=='lock')clearLockAppearance();
@@ -1580,7 +1582,7 @@ function renderHome(screen) {
 
     screen.querySelectorAll('.gp-app[data-app]').forEach(node=>{if(!isPhoneAppInstalled(phoneAppId(node.dataset.app)))node.remove();});
     applyHomeIconImages(screen);
-    enhancePhoneHome(screen, { open: goto, render, toast, refreshAfterGesture: render });
+    enhancePhoneHome(screen, { open: goto, render, toast, refreshAfterGesture:()=>{if(launcherRefreshPending&&currentScreen==='home'){launcherRefreshPending=false;render();}} });
 }
 
 // ── Экран «Оформление» ──

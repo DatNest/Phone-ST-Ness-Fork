@@ -787,7 +787,13 @@ let _scanCache = null, _scanSig = null, _scanOwner=null, _scanChatRef=null;
 const lastPhoneScans=new WeakMap();let cachedPhoneView=0;
 // Launcher/lock badges may use the last valid scan while idle refresh is queued.
 // Real app operations still use the authoritative synchronous reader.
-export function withCachedPhoneScan(fn){cachedPhoneView++;try{return fn();}finally{cachedPhoneView--;}}
+export function withPhoneReadBatch(fn){
+ const oldSettings=activeScanSettings,oldMeta=activeScanMeta;
+ const root=getMeta(),settings=getSettings();
+ activeScanSettings=settings;activeScanMeta=root;
+ try{return fn();}finally{activeScanSettings=oldSettings;activeScanMeta=oldMeta;}
+}
+export function withCachedPhoneScan(fn){cachedPhoneView++;try{return withPhoneReadBatch(fn);}finally{cachedPhoneView--;}}
 let _hiddenCache = null, _hiddenSig = null;
 
 // Принудительный сброс (правки сообщений, смена чата)

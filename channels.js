@@ -1,4 +1,5 @@
-import { isPhoneAppInstalled } from './state.js';
+import { isPhoneAppInstalled,withPhoneReadBatch } from './state.js';
+import {runHistoryHarvester} from './history-harvest-cache.js';
 import { parsePhoneJson } from './phone-text.js';
 import { extractNarrativeSocial, sameSocialPost } from './roleplay-social.js';
 import { roleplayCast } from './narrator-context.js';
@@ -644,8 +645,13 @@ function applyChannelTag(j) {
     return addChannelPosts(ch.id, [{ text, photo }], { fromTag: true }) ? ch.name : null;
 }
 
-export function harvestChannelTags() {
-    if (!isPhoneAppInstalled('chans')) return 0;
+export function harvestChannelTags(){
+    if(!isPhoneAppInstalled('chans'))return {n:0,names:[]};
+    const ctx=SillyTavern.getContext(),root=getMeta(),settings=getSettings(),store=getChannels();
+    return runHistoryHarvester(ctx,settings,root,store,{n:0,names:[]},()=>withPhoneReadBatch(harvestChannelTagsUncached));
+}
+function harvestChannelTagsUncached() {
+    if (!isPhoneAppInstalled('chans')) return {n:0,names:[]};
     const c = getChannels();
     if (!Array.isArray(c.seenTags)) c.seenTags = [];
     if (!Array.isArray(c.seenRpNarrative)) c.seenRpNarrative = [];

@@ -1,4 +1,6 @@
 import { rpToday } from './plans.js';
+import {runHistoryHarvester} from './history-harvest-cache.js';
+import {withPhoneReadBatch} from './state.js';
 import { profileSourcesPrompt } from './profile-source-core.js';
 import { subscriberKey,setSubscriberState,subscriberCount,subscriberFact } from './of-subscriber-core.js';
 import { parseBirthdayDate, birthdayEvidenceMatches, resolveBirthdayYear } from './birthday-dates.js';
@@ -436,7 +438,11 @@ function rpEventFingerprint(message, idx, event) {
 }
 
 // Возвращает {tweets, posts} — сколько нового добавлено (для тостов)
-export function harvestSocialTags() {
+export function harvestSocialTags(){
+    const ctx=SillyTavern.getContext(),root=getMeta(),settings=getSettings(),store=getSocial();
+    return runHistoryHarvester(ctx,settings,root,store,{tweets:0,posts:0},()=>withPhoneReadBatch(harvestSocialTagsUncached));
+}
+function harvestSocialTagsUncached() {
     const s = getSocial();
     let chat = [];
     try { chat = SillyTavern.getContext()?.chat || []; } catch (e) { return { tweets: 0, posts: 0 }; }
