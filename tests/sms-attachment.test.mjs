@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createSmsAttachmentDrafts,normalizeSmsPhotoDescription,smsPhotoToken,SMS_PHOTO_DESCRIPTION_LIMIT} from '../sms-attachment.js';
+import {createSmsAttachmentDrafts,normalizeSmsPhotoDescription,smsPhotoToken,SMS_PHOTO_DESCRIPTION_LIMIT,mmsImageDescription,applyMmsDescriptionEdit,normalizeMmsEdit} from '../sms-attachment.js';
 
 test('SMS attachment drafts do not cross RP chats or recipients',()=>{
     const drafts=createSmsAttachmentDrafts(),a={},b={};
@@ -43,10 +43,35 @@ test('One SMS composer supports both file and description paths; existing genera
     assert.match(ui,/commitAttachment\(\{description\}\)/);
     assert.match(ui,/if \(draftDesc\) markerBase\.photo = draftDesc/);
     assert.match(ui,/image:draftImg, photoDescription:draftDesc/);
-    assert.match(ui,/imgDesc: m\.photoDesc, author, ak: mine \? 'user'/);
+    assert.match(ui,/imgDesc:mmsImageDescription\(m\),author,ak:mine\?'user'/);
     assert.match(ui,/rewriteSmsTag\(m, t, \(j\) => \{ j\.img = src; \}\)/);
     assert.doesNotMatch(ui,/_smsDraftImage/);
     assert.match(state,/if \(body \|\| entry\.img \|\| entry\.photoDesc\) pushMsg/);
     assert.match(state,/else if \(to && \(body \|\| entry\.img \|\| entry\.photoDesc\)\)/);
     assert.match(social,/photoDescription \? .*React to it as the actual received photo/);
+});
+
+test('MMS visual corrections preserve original text, sender, and previous image',()=>{
+    const record={from:'Alice',text:'Hi',photo:'Old scene',img:'old.jpg'};
+    const message={photoDesc:record.photo};
+    assert.equal(applyMmsDescriptionEdit(record,message,' New scene '),true);
+    assert.deepEqual(record,{from:'Alice',text:'Hi',photo:'Old scene',img:'old.jpg',photoEdit:'New scene'});
+    assert.equal(mmsImageDescription({...message,photoGenDesc:record.photoEdit}),'New scene');
+    assert.equal(applyMmsDescriptionEdit(record,message,'   '),false);
+    assert.equal(record.photoEdit,'New scene');
+    assert.equal(applyMmsDescriptionEdit(record,message,'Old scene'),true);
+    assert.equal(record.photoEdit,undefined);
+    assert.equal(normalizeMmsEdit('<!-- -->'),'‹!-- --›');
+});
+test('MMS editor shares prompt selection and saves overrides before requesting a fresh image',()=>{
+    const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    const ui=source('ui.js'),actions=source('phone-image-actions.js'),state=source('state.js'),markers=source('rp-sms-markers.js');
+    assert.match(ui,/chooseImageRepeat\(post,genKey,screen,'thread:'\+t.key,undefined,\{editDescription:true\}\)/);
+    assert.match(ui,/applyMmsDescriptionEdit\(j,m,description\)/);
+    assert.match(ui,/if\(saveOnly\)\{.*return;\}/);
+    assert.match(ui,/requestPostImage\(post,status=>/);
+    assert.match(actions,/const regeneratePrompt=button.dataset.imageRepeat==='block'\|\|changed/);
+    assert.match(actions,/button.dataset.imageRepeat==='image'&&value!==original/);
+    assert.match(state,/entry.photoGenDesc=j.photoEdit.slice\(0,1000\)/);
+    assert.match(markers,/prev\?\.photoEdit\?\{photoEdit:prev.photoEdit\}/);
 });

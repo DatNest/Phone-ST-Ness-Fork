@@ -94,7 +94,7 @@ export function buildMarkedSmsSnapshot(message,settings,external=true){
    const content=JSON.stringify([row.name.toLowerCase(),row.to.toLowerCase(),row.time,row.date?.label||'',row.text,row.photoDesc]),n=(local.get(content)||0)+1;local.set(content,n);
    if(n<=(counts.get(content)||0))continue;
    const id=signature(content)+':'+n,prev=oldRows.get(id);
-   rows.push({...row,id,offset:prev?.offset??(row.offset+s*1000000),...(prev?.img?{img:prev.img}:{})});
+   rows.push({...row,id,offset:prev?.offset??(row.offset+s*1000000),...(prev?.img?{img:prev.img}:{}),...(prev?.photoEdit?{photoEdit:prev.photoEdit}:{})});
   }
   for(const [k,n] of local)counts.set(k,Math.max(n,counts.get(k)||0));
  }
@@ -129,7 +129,7 @@ export function mergeMarkedSmsEntries(entries,normalize){
    const match=candidates.find(x=>!used.has(x)&&!x.rpInferred&&same(m,x))||candidates.find(x=>!used.has(x)&&same(m,x));
    if(!match)return m;
    used.add(match);
-   return {...match,...m,photoDesc:m.photoDesc||match.photoDesc,img:m.img||match.img,
+   return {...match,...m,photoDesc:m.photoDesc||match.photoDesc,photoGenDesc:m.photoGenDesc||match.photoGenDesc,img:m.img||match.img,
      reactions:m.reactions?.length?m.reactions:match.reactions,botReactions:match.botReactions};
  });
  // A prose heuristic and a tel tag may both mirror the same marked message.

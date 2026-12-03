@@ -32,3 +32,20 @@ export function createSmsAttachmentDrafts() {
         clear(owner,key){owners.get(owner)?.delete(key);},
     };
 }
+
+// Keep the original received photo in RP history. A visual correction is
+// stored alongside it, and can be reverted without editing the story.
+export const MMS_EDIT_LIMIT = 1000;
+export function normalizeMmsEdit(value) {
+    return String(value??'').replace(/<!--/g,'‹!--').replace(/-->/g,'--›').trim().slice(0,MMS_EDIT_LIMIT).trim();
+}
+export function mmsImageDescription(message) {
+    return normalizeMmsEdit(message?.photoGenDesc || message?.photoDesc);
+}
+export function applyMmsDescriptionEdit(record,message,description) {
+    const next=normalizeMmsEdit(description);
+    if(!next)return false;
+    if(next===normalizeMmsEdit(message.photoDesc))delete record.photoEdit;
+    else record.photoEdit=next;
+    return true;
+}

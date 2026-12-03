@@ -786,7 +786,10 @@ export function updateMarkedSmsAttachment(entry,mutate){
     const message=SillyTavern.getContext()?.chat?.[entry.idx],snapshot=markedSmsSnapshot(message,getSettings().externalBlocks!==false);
     const row=snapshot?.rows.find(r=>r.id===entry.rpMarkerId);
     if(!row)return false;
-    mutate(row);invalidateChatCache();return true;
+    mutate(row);
+    const swipeExtra=message.swipe_info?.[message.swipe_id]?.extra;
+    if(swipeExtra)swipeExtra.glassphoneMarkedSms=snapshot;
+    invalidateChatCache();return true;
 }
 export function captureRoleplayOutgoing() {
     if (!isPhoneAppInstalled('list') || getSettings().quietMode || getSettings().captureRoleplaySms === false) return 0;
@@ -1381,6 +1384,7 @@ function scanChatUncached() {
                     if (ei) entry.img = ei;
                 }
                 if (j.photo) entry.photoDesc = String(j.photo).slice(0, 200);
+                if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=j.photoEdit.slice(0,1000);
                 if (j.shot) entry.shot = j.shot;
                 if (groupName) {
                     if (body || entry.img || entry.photoDesc) pushMsg(`group:${keyOf(groupName)}`, entry, groupName);
@@ -1442,6 +1446,7 @@ function scanChatUncached() {
                 if(typeof j.deliveryId==='string'&&/^sms[a-z0-9]{1,40}$/.test(j.deliveryId)&&Number.isInteger(j.deliveryOrder)&&j.deliveryOrder>=0&&j.deliveryOrder<GROUP_REPLY_LIMIT){entry.deliveryId=j.deliveryId;entry.deliveryOrder=j.deliveryOrder;}
                 // ММС от персонажа: описание фото → стеклянная заглушка в пузыре
                 if (j.photo) entry.photoDesc = String(j.photo).slice(0, 200);
+                if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=j.photoEdit.slice(0,1000);
                 // Голосовое: text = расшифровка, в пузыре рисуем дорожку
                 if (j.voice) entry.voice = true;
                 // Сгенерированное фото ММС (кнопка на заглушке пишет img в тег)
@@ -1484,7 +1489,7 @@ function scanChatUncached() {
                 const rpDate=markedDate?.day&&markedDate?.month?String(markedDate.day).padStart(2,'0')+'.'+String(markedDate.month).padStart(2,'0'):'';
                 pushMsg(peer,{dir,text:row.text,idx:i,time:markedTime,rpTime:row.time,rpDate,from:dir==='in'?peer:undefined,
                     tagStart:10000000+row.offset,eventId,rpInferred:true,rpMarked:true,rpMarkerHidden:hidden,rpMarkerId:row.id,
-                    photoDesc:row.photoDesc||undefined,img:row.img||undefined,
+                    photoDesc:row.photoDesc||undefined,photoGenDesc:row.photoEdit||undefined,img:row.img||undefined,
                     reactions:smsReactions(Array.isArray(getMeta().rpSmsReactions[eventId])?{reactions:getMeta().rpSmsReactions[eventId]}:{react:getMeta().rpSmsReactions[eventId]})});
                 addContact(peer,'','rp-sms-marker',true);
             }

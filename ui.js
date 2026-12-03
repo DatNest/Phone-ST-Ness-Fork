@@ -20,7 +20,7 @@ import { openGroupComposer } from './group-composer.js';
 import { decorateThreadHeader } from './thread-profile.js';
 import { applyThreadAppearance, editThreadAppearance, clearThreadAppearance, threadAppearance } from './thread-appearance.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
-import { createSmsAttachmentDrafts, normalizeSmsPhotoDescription, smsPhotoToken, SMS_PHOTO_DESCRIPTION_LIMIT } from './sms-attachment.js';
+import { createSmsAttachmentDrafts, normalizeSmsPhotoDescription, smsPhotoToken, SMS_PHOTO_DESCRIPTION_LIMIT, mmsImageDescription, applyMmsDescriptionEdit } from './sms-attachment.js';
 import { profileSourcesHtml, bindProfileSources, applyProfileTheme } from './profile-sources-ui.js';
 import { renderBankApp } from './bank-ui.js';
 import { renderChannelList } from './channel-list.js';
@@ -2306,17 +2306,18 @@ function renderThread(screen) {
         const tm = m.rpTime || (m.time ? fmtTime(m.time) : '');
         // Фото в смс: реальное (юзер приложила) или заглушка с описанием (ММС от персонажа)
         let media = '';
+        const photoDescription=mmsImageDescription(m);
         if (m.img) {
             // Переген доступен только для ММС с описанием (без описания нечего рисовать)
             const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
             const busy = _mmsGenBusy.has(genKey);
-            const regenBtn = m.photoDesc
+            const regenBtn = photoDescription
                 ? `<button class="gp-mms-gen" data-mmsgen="${mi}" title="Перегенерировать фото" ${busy ? 'disabled' : ''}>${ic(busy ? 'fa-spinner fa-spin' : 'fa-rotate-right')}</button>` : '';
             media = `<div class="gp-bubble-img"><img src="${esc(m.img)}" alt="" data-zoom>${regenBtn}</div>`;
-        } else if (m.photoDesc) {
+        } else if (photoDescription) {
             const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
             const busy = _mmsGenBusy.has(genKey);
-            media = `<div class="gp-bubble-img gp-bubble-img-gen" style="${avatarStyle((m.from || t.name) + m.photoDesc)}"><span>${ic('fa-image')}</span><i data-mmsdesc="${esc(genKey)}">${esc(m.photoDesc)}</i><button class="gp-mms-gen" data-mmsgen="${mi}" title="Сгенерировать фото" ${busy ? 'disabled' : ''}>${ic(busy ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles')}</button>${busy ? stopGenBtn(genKey) : ''}</div>`;
+            media = `<div class="gp-bubble-img gp-bubble-img-gen" style="${avatarStyle((m.from || t.name) + photoDescription)}"><span>${ic('fa-image')}</span><i data-mmsdesc="${esc(genKey)}">${esc(photoDescription)}</i><button class="gp-mms-gen" data-mmsgen="${mi}" title="Сгенерировать фото" ${busy ? 'disabled' : ''}>${ic(busy ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles')}</button>${busy ? stopGenBtn(genKey) : ''}</div>`;
         }
         // В группе подписываем отправителя входящих — КАЖДОМУ свой цвет
         // (тот же хэш, что у аватара-градиента → цвет ника совпадает с аватаром)
@@ -2670,34 +2671,39 @@ function renderThread(screen) {
         e.stopPropagation();
         const mi = parseInt(b.getAttribute('data-mmsgen'));
         const m = t.messages[mi];
-        if (!m || !m.photoDesc) return;
+        if (!m || !mmsImageDescription(m)) return;
         const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
         if (_mmsGenBusy.has(genKey)) return;
         const owner=getMeta();
         _mmsGenBusy.add(genKey);
         try {
-            if (!_imgGenReady) {
-                const ready = await isImageGenAvailable();
-                if (!ready) {
-                    toast('Картинко-расширение не установлено — генерация недоступна', 'fa-circle-exclamation');
-                    return;
-                }
-                _imgGenReady = true;
+            // Edit the visual description in the same sheet as the existing
+            // prompt-repeat and RP outfit options. Never change the sender.
+            const mine=m.dir==='out',author=mine?getUserName():(m.from||t.name);
+            const post={imgDesc:mmsImageDescription(m),author,ak:mine?'user':`contact:${keyOf(author)}`,kind:'ig',mms:!mine};
+            const phoneApp=phoneAppForThread(t.key);
+            const {description,saveOnly,...options}=await chooseImageRepeat(post,genKey,screen,'thread:'+t.key,undefined,{editDescription:true});
+            if(getMeta()!==owner||!attachmentCurrent())return;
+            if(description!==post.imgDesc){
+                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);applyMmsDescriptionEdit(j,m,description);});
+                if(!saved){toast('Не удалось сохранить описание фото','fa-circle-exclamation');return;}
+                m.photoGenDesc=description;
+                post.imgDesc=description;
+            }
+            if(saveOnly){toast('Описание фото сохранено','fa-check');return;}
+            if(getMeta()!==owner||!attachmentCurrent())return;
+            if(!_imgGenReady){
+                const ready=await isImageGenAvailable();
+                if(!ready){toast('Картинко-расширение не установлено — генерация недоступна','fa-circle-exclamation');return;}
+                _imgGenReady=true;
             }
             if(getMeta()!==owner||!attachmentCurrent())return;
             render();
-            // Своё отправленное фото снимала она сама, чужое — собеседник:
-            // от этого зависит и реф, и кто в кадре
-            const mine = m.dir === 'out';
-            const author = mine ? getUserName() : (m.from || t.name);
-            const src = await generatePostImage(
-                { imgDesc: m.photoDesc, author, ak: mine ? 'user' : `contact:${keyOf(author)}`, kind: 'ig', mms: !mine },
-                (status) => {
-                    const el = document.querySelector(`[data-mmsdesc="${CSS.escape(genKey)}"]`);
-                    if (el) el.textContent = status;
-                },
-                genKey,
-            );
+            const src=await requestPostImage(post,status=>{
+                if(getMeta()!==owner||!attachmentCurrent())return;
+                const el=document.querySelector(`[data-mmsdesc="${CSS.escape(genKey)}"]`);
+                if(el)el.textContent=status;
+            },genKey,{...options,phoneApp});
             // Персистим через общий rewriteSmsTag: он ищет тег по его ТЕКСТУ.
             // (Раньше здесь была своя копия логики, резавшая по индексам —
             // а они посчитаны по stripThink-версии и съезжают, если модель
