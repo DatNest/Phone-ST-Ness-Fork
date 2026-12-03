@@ -1,3 +1,4 @@
+import { imageDescriptionRule } from './image-description-limit.js';
 import { isPhoneAppInstalled } from './state.js';
 import {phoneActivityContext} from './phone-activity-context.js';
 
@@ -143,6 +144,7 @@ function buildPrompt() {
     add(anonInjectLine);
     add(() => tinderInjectLine(phoneTurn !== null));
     if (!sms && dating) parts.push('Only existing in-app dating matches may use tel:sms. No actual SMS or group texts.');
+    if(messaging||isPhoneAppInstalled('ig')||isPhoneAppInstalled('chans'))parts.push(imageDescriptionRule(settings));
     parts.push('</phone_directive>');
     return parts.filter(Boolean).join('\n');
 }

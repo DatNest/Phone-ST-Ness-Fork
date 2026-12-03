@@ -9,7 +9,7 @@ export function messageForward(value) {
     const messages = value.messages.slice(0, 30).map(message => ({
         author: clean(message?.author, 100), text: clean(message?.text),
         ...(message?.voice ? { voice: true } : {}),
-        ...(message?.photo ? { photo: clean(message.photo, 1000) } : {}),
+        ...(message?.photo ? { photo: normalizePhoneSpaces(message.photo).trim() } : {}),
         ...(typeof message?.image === 'string' && message.image.length < 2048 ? { image: message.image } : {}),
     })).filter(message => message.author && (message.text || message.photo || message.image));
     if (!messages.length) return null;

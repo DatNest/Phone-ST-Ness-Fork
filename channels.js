@@ -1,3 +1,4 @@
+import { limitImageDescription } from './image-description-limit.js';
 import { isPhoneAppInstalled,withPhoneReadBatch } from './state.js';
 import {runHistoryHarvester} from './history-harvest-cache.js';
 import { parsePhoneJson } from './phone-text.js';
@@ -317,7 +318,7 @@ function normalizePosts(arr) {
         .map((p, i) => ({
             id: genId(),
             text: String(p.text || '').slice(0, 1200),
-            imgDesc: String(p.photo || '').slice(0, 300),
+            imgDesc: limitImageDescription(p.photo,getSettings()),
             image: null,
             // Свежий пост сверху: чем дальше по списку, тем он старше
             time: Date.now() - i * 47 * 60000,
@@ -425,7 +426,7 @@ export function publishToMyChannel({ text = '', image = null, imgDesc = '', comm
         id: genId(),
         text: String(text).slice(0, 1200),
         image,
-        imgDesc: String(imgDesc).slice(0, 300),
+        imgDesc: limitImageDescription(imgDesc,getSettings()),
         time: Date.now(),
         views: 0,
         reacts: [],

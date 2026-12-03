@@ -1,3 +1,4 @@
+import { limitImageDescription, imageDescriptionMaxlength } from './image-description-limit.js';
 import { bindSmsReactions, disposeSmsReactions, smsReactionChips, rememberSmsScroll, restoreSmsScroll } from './sms-reaction-ui.js';
 import { smsReactions, preserveSmsMedia } from './sms-reactions.js';
 import { openBirthdayBook } from './birthday-ui.js';
@@ -20,7 +21,7 @@ import { openGroupComposer } from './group-composer.js';
 import { decorateThreadHeader } from './thread-profile.js';
 import { applyThreadAppearance, editThreadAppearance, clearThreadAppearance, threadAppearance } from './thread-appearance.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
-import { createSmsAttachmentDrafts, normalizeSmsPhotoDescription, smsPhotoToken, SMS_PHOTO_DESCRIPTION_LIMIT, mmsImageDescription, applyMmsDescriptionEdit, normalizeMmsEdit, MMS_EDIT_LIMIT } from './sms-attachment.js';
+import { createSmsAttachmentDrafts, normalizeSmsPhotoDescription, smsPhotoToken, mmsImageDescription, applyMmsDescriptionEdit, normalizeMmsEdit } from './sms-attachment.js';
 import { profileSourcesHtml, bindProfileSources, applyProfileTheme } from './profile-sources-ui.js';
 import { renderBankApp } from './bank-ui.js';
 import { renderChannelList } from './channel-list.js';
@@ -127,7 +128,7 @@ let lastUnlockedScreen = 'home';
 let smsDelivery=null;
 let typingKey = null;           // тред, в котором «печатает…»
 let sending = false;
-const smsAttachmentDrafts = createSmsAttachmentDrafts(); // per RP chat and SMS thread
+const smsAttachmentDrafts = createSmsAttachmentDrafts(getSettings); // per RP chat and SMS thread
 let _smsDraftVoice = false;     // режим голосового: текст уйдёт как расшифровка
 
 // Черновики полей ввода. Живут ВНЕ DOM, поэтому переживают и перерисовку
@@ -2306,7 +2307,7 @@ function renderThread(screen) {
         const tm = m.rpTime || (m.time ? fmtTime(m.time) : '');
         // Фото в смс: реальное (юзер приложила) или заглушка с описанием (ММС от персонажа)
         let media = '';
-        const photoDescription=mmsImageDescription(m);
+        const photoDescription=mmsImageDescription(m,getSettings());
         const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
         const busy = _mmsGenBusy.has(genKey);
         const editTitle=lang()==='en'?'Edit photo description':'Редактировать описание фото';
@@ -2496,17 +2497,17 @@ function renderThread(screen) {
             closePhoneSheet(chooser);
             const sheet=openPhoneSheet(screen,L('Описание фотографии','Photo description'),
                 '<div class="gp-add-form"><label class="gp-field"><span>'+L('Что на фото','What is in the photo')+
-                '</span><textarea rows="3" data-sms-description maxlength="'+SMS_PHOTO_DESCRIPTION_LIMIT+'" placeholder="'+
+                '</span><textarea rows="3" data-sms-description'+imageDescriptionMaxlength(getSettings())+' placeholder="'+
                 L('Например: чашка кофе у окна на рассвете','For example: a cup of coffee by the window at sunrise')+
                 '">'+esc(previous)+'</textarea></label><button type="button" class="gp-primary" data-sms-confirm>'+ic('fa-check')+' '+
                 L('Приложить описание','Attach description')+'</button></div>',view);
             const field=sheet.querySelector('[data-sms-description]');
             const confirm=sheet.querySelector('[data-sms-confirm]');
-            const update=()=>{confirm.disabled=!normalizeSmsPhotoDescription(field.value);};
+            const update=()=>{confirm.disabled=!normalizeSmsPhotoDescription(field.value,getSettings());};
             field.addEventListener('input',update);
             update();
             confirm.onclick=()=>{
-                const description=normalizeSmsPhotoDescription(field.value);
+                const description=normalizeSmsPhotoDescription(field.value,getSettings());
                 if(!description||!attachmentCurrent())return;
                 closePhoneSheet(sheet);
                 commitAttachment({description});
@@ -2667,26 +2668,26 @@ function renderThread(screen) {
     screen.querySelectorAll('[data-mmsedit]').forEach(button=>button.addEventListener('click',e=>{
         e.stopPropagation();
         const m=t.messages[Number(button.dataset.mmsedit)];
-        if(!m||!mmsImageDescription(m))return;
+        if(!m||!mmsImageDescription(m,getSettings()))return;
         const genKey=m.eventId||`${m.idx}:${m.tagStart}`;
         if(_mmsGenBusy.has(genKey)||!attachmentCurrent())return;
         const L=(ru,en)=>lang()==='en'?en:ru;
-        const original=mmsImageDescription(m);
+        const original=mmsImageDescription(m,getSettings());
         const sheet=openPhoneSheet(screen,L('Описание фотографии','Photo description'),
             '<div class="gp-add-form"><label class="gp-field"><span>'+L('Описание для генерации','Image description')+
-            '</span><textarea rows="4" maxlength="'+MMS_EDIT_LIMIT+'" data-mms-edit>'+esc(original)+
+            '</span><textarea rows="4" data-mms-edit'+imageDescriptionMaxlength(getSettings())+'>'+esc(original)+
             '</textarea></label><button type="button" class="gp-primary" data-mms-save>'+ic('fa-check')+' '+L('Сохранить','Save')+'</button></div>','thread:'+t.key);
         const field=sheet.querySelector('[data-mms-edit]'),save=sheet.querySelector('[data-mms-save]');
-        const update=()=>{save.disabled=!normalizeMmsEdit(field.value);};
+        const update=()=>{save.disabled=!normalizeMmsEdit(field.value,getSettings());};
         field.addEventListener('input',update);update();
         save.onclick=async()=>{
-            const description=normalizeMmsEdit(field.value);
+            const description=normalizeMmsEdit(field.value,getSettings());
             if(!description||!attachmentCurrent()||!sheet.isConnected||_mmsGenBusy.has(genKey))return;
             if(description===original){closePhoneSheet(sheet);return;}
             _mmsGenBusy.add(genKey);
             save.disabled=true;field.disabled=true;
             try{
-                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);applyMmsDescriptionEdit(j,m,description);});
+                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);applyMmsDescriptionEdit(j,m,description,getSettings());});
                 if(!attachmentCurrent()||!sheet.isConnected)return;
                 if(!saved){toast('Не удалось сохранить описание фото','fa-circle-exclamation');return;}
                 m.photoGenDesc=description;
@@ -2705,14 +2706,14 @@ function renderThread(screen) {
     screen.querySelectorAll('[data-mmsgen]').forEach(b=>b.addEventListener('click',async e=>{
         e.stopPropagation();
         const m=t.messages[Number(b.dataset.mmsgen)];
-        if(!m||!mmsImageDescription(m)||!attachmentCurrent())return;
+        if(!m||!mmsImageDescription(m,getSettings())||!attachmentCurrent())return;
         const genKey=m.eventId||`${m.idx}:${m.tagStart}`;
         if(_mmsGenBusy.has(genKey))return;
         const owner=getMeta();
         _mmsGenBusy.add(genKey);
         try{
             const mine=m.dir==='out',author=mine?getUserName():(m.from||t.name);
-            const post={imgDesc:mmsImageDescription(m),author,ak:mine?'user':`contact:${keyOf(author)}`,kind:'ig',mms:!mine};
+            const post={imgDesc:mmsImageDescription(m,getSettings()),author,ak:mine?'user':`contact:${keyOf(author)}`,kind:'ig',mms:!mine};
             const phoneApp=phoneAppForThread(t.key);
             if(!_imgGenReady){
                 const ready=await isImageGenAvailable();
@@ -3223,7 +3224,7 @@ function bindDescEdit(screen, p) {
             }).catch(() => { _descBusy.delete(p.id); render(); });
             return;
         }
-        p.imgDesc = v.trim().slice(0, 200);
+        p.imgDesc = limitImageDescription(v,getSettings());
         import('./state.js').then(m => m.saveMeta());
         updatePhoneInjection();
         render();
@@ -3957,7 +3958,7 @@ function renderIgNew(screen) {
             <input type="file" id="gp-ig-file" accept="image/*" style="display:none">
             <label class="gp-field">
                 <span>Что на фото <i style="opacity:0.5;text-transform:none;letter-spacing:0">(необязательно)</i></span>
-                <input type="text" id="gp-ig-desc" maxlength="200" placeholder="Модели с виженом увидят фото сами">
+                <input type="text" id="gp-ig-desc"${imageDescriptionMaxlength(getSettings())} placeholder="Модели с виженом увидят фото сами">
             </label>
             <label class="gp-field">
                 <span>Подпись</span>
@@ -6368,7 +6369,7 @@ function renderChannel(screen) {
         await chanBusyRun(async () => {
             const r = await generateMyChannelFeedback(ch, post);
             if (!r) throw new Error('Подписчики молчат — реакции не пришли');
-            if (r.photo && !post.imgDesc) post.imgDesc = String(r.photo).slice(0, 300);
+            if (r.photo && !post.imgDesc) post.imgDesc = limitImageDescription(r.photo,getSettings());
             addReacts(post, r.reactions);
             if (post.commentsOn) addComments(post, r.comments, { channel: ch });
             const delta = Math.max(-50, Math.min(300, Math.round(Number(r.new_subs) || 0)));
@@ -7163,7 +7164,7 @@ async function doSend(key, opts = {}) {
     const shot = opts.shot || null;
     const attachment = fromInput ? smsAttachmentDrafts.get(owner,key) : null;
     const draftImg = attachment?.image || null;
-    const draftDesc = attachment?.description || '';
+    const draftDesc = normalizeSmsPhotoDescription(attachment?.description,getSettings());
     if (!text && !draftImg && !draftDesc && !shot) return;
     const t = getThread(key);
     const name = t ? (t.originalName||t.name||t.key) : key;
@@ -7187,7 +7188,7 @@ async function doSend(key, opts = {}) {
     const visible = isGroup
         ? (en ? `[${kindTok} to chat «${name}»]` : `[${kindTok} в чат «${name}»]`)
         : `[${kindTok} → ${name}]`;
-    const photoTok = smsPhotoToken(draftDesc,en);
+    const photoTok = smsPhotoToken(draftDesc,en,getSettings());
     // Скрин виден и модели: она должна понимать, ЧТО именно переслали
     const shotTok = shot ? `*${shot.app === 'msg' ? (en ? 'forwarded' : 'переслано') : (en ? 'screenshot' : 'скрин')}: ${shotLabel(shot)}*` : '';
     const mes = `${marker}\n${visible} ${draftImg || draftDesc ? photoTok + ' ' : ''}${shotTok ? shotTok + ' ' : ''}${text}`;
@@ -7221,7 +7222,7 @@ async function doSend(key, opts = {}) {
             members:thread.members || [], image:draftImg, photoDescription:draftDesc});
         if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) return;
         if (draftImg && reply.desc && outgoing) {
-            outgoing.mes = outgoing.mes.replace(photoTok, `${photoTok.slice(0,-1)}: ${reply.desc}*`);
+            outgoing.mes = outgoing.mes.replace(photoTok, smsPhotoToken(reply.desc,en,getSettings()));
             const tag = outgoing.mes.match(/<!--\s*tel:out:(\{[\s\S]*?\})\s*-->/)?.[0];
             if (tag) {
                 const data = parsePhoneJson(tag.match(/\{[\s\S]*\}/)[0]);

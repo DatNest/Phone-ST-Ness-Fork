@@ -1,3 +1,4 @@
+import { limitImageDescription, imageDescriptionRule } from './image-description-limit.js';
 import { rpToday } from './plans.js';
 import {phoneActivityContext} from './phone-activity-context.js';
 import {linkedCharacterContext} from './character-sources.js';
@@ -119,7 +120,7 @@ export function addStory({ image = null, imgDesc = '', caption = '' }) {
         ak: 'user',
         author: getUserName(),
         image,
-        imgDesc: String(imgDesc || '').slice(0, 300),
+        imgDesc: limitImageDescription(imgDesc,getSettings()),
         caption: String(caption || '').slice(0, 300),
         time: Date.now(), // internal ordering only; never used as story clock
         rpAt: storyTimestampFromReal(Date.now()),
@@ -146,7 +147,7 @@ export async function generateStoryReactions(story) {
 Story: ${story.imgDesc || 'photo'}${story.caption ? ` — text on it: «${story.caption}»` : ''}${story.image && !separatePhoto ? ' (the ACTUAL image is attached — LOOK at it and react to what you actually SEE, details included)' : ''}
 Contacts who could have seen it: ${names.join(', ') || 'random followers'}.
 Return:
-${wantDesc ? '"photo" — one sentence describing what is ACTUALLY on the attached image (who/what, setting, clothes, mood).\n' : ''}"reactions" — 2-6 quick story reactions [{"author":"Имя","icon":"fire|heart|laugh|wow|sad"}] — authors from their contacts (or 1-2 invented followers); icon matches how THAT person would react in-character.
+${wantDesc ? '"photo" — a factual visual description of what is ACTUALLY on the attached image (who/what, setting, clothes, mood).\n' : ''}"reactions" — 2-6 quick story reactions [{"author":"Имя","icon":"fire|heart|laugh|wow|sad"}] — authors from their contacts (or 1-2 invented followers); icon matches how THAT person would react in-character.
 "dms" — 0-2 private Instagram Direct replies [{"from":"canonical name from the contacts","text":"short in-character reply referencing what's ON the story"}]. Keep them inside Instagram; never send an SMS. Only if this person would actually reply (close, flirty, worried, provoked); otherwise [].
 ${uiLangLine()}
 ${JSON_RULES}
@@ -160,7 +161,7 @@ Format: [{${wantDesc ? '"photo":"...",' : ''}"reactions":[{"author":"Имя","ic
     if(getMeta()!==m)return null;
     if (!r) return null;
     if (wantDesc && r.photo) {
-        story.imgDesc = String(r.photo).trim().slice(0, 600);
+        story.imgDesc = limitImageDescription(r.photo,getSettings());
         saveMeta();
     }
     const ICONS = ['fire', 'heart', 'laugh', 'wow', 'sad'];
@@ -189,7 +190,7 @@ export async function generateContactStories() {
     const prompt = `${await taskHeader(`invent Instagram stories posted in the last hours by people around ${getUserName()}.`,{contactNames:plausibleCastAuthors(8)})}
 People who might post (${getUserName()}'s phone contacts): ${names.join(', ') || '—'}. You may also add ONE local celebrity or acquaintance from the roleplay world.
 ${existing.length ? `These people ALREADY have an active story (skip them): ${existing.join(', ')}.` : ''}
-Invent 2-4 stories: slice-of-life moments fitting the current story timeline and each person's character. For each: "author" — name from the list (or the celebrity), "photo" — ONE vivid sentence of what the story shows, "caption" — short overlay text or empty string.
+Invent 2-4 stories: slice-of-life moments fitting the current story timeline and each person's character. For each: "author" — name from the list (or the celebrity), "photo" — a vivid visual description of what the story shows, "caption" — short overlay text or empty string.
 ${uiLangLine()}
 ${JSON_RULES}
 Format: [{"author":"Имя","photo":"...","caption":"..."}]`;
@@ -207,7 +208,7 @@ Format: [{"author":"Имя","photo":"...","caption":"..."}]`;
             ak: resolveAuthorKey(author),
             author,
             image: null,
-            imgDesc: String(it.photo).slice(0, 300),
+            imgDesc: limitImageDescription(it.photo,getSettings()),
             caption: String(it.caption || '').slice(0, 200),
             time: Date.now(), // internal order only
             rpAt: storyTimestampFromReal(Date.now()),
@@ -530,7 +531,7 @@ function harvestSocialTagsUncached() {
             if (alreadyInFeed(s.igPosts, { author: j.author, caption: j.caption, imgDesc: j.photo, ak: resolveAuthorKey(j.author) })) continue;
             s.igPosts.unshift({
                 id: genId(), author: String(j.author), ak: resolveAuthorKey(j.author),
-                image: null, imgDesc: String(j.photo || '').slice(0, 200),
+                image: null, imgDesc: limitImageDescription(j.photo,getSettings()),
                 caption: String(j.caption || '').slice(0, 400),
                 time: Date.now(), likes: Math.floor(Math.random() * 80) + 5, liked: false, comments: [],
             });
@@ -581,7 +582,7 @@ function harvestSocialTagsUncached() {
                 if(alreadyInFeed(s.igPosts,{author:ev.author,ak,caption:ev.text,imgDesc:ev.photo}))continue;
                 s.igPosts.unshift({
                     id:genId(),author:ev.author,ak,caption:ev.text.slice(0,400),
-                    image:null,imgDesc:ev.photo.slice(0,200),time:now,rpAt,
+                    image:null,imgDesc:limitImageDescription(ev.photo,getSettings()),time:now,rpAt,
                     likes:0,liked:false,comments:[],rpSource:fp,
                 });
                 newPosts++;
@@ -686,7 +687,7 @@ export function postIg({ image = null, imgDesc = '', caption = '' }) {
     const s = getSocial();
     const post = {
         id: genId(), author: getUserName(), ak: 'user',
-        image, imgDesc: String(imgDesc).slice(0, 200), caption: String(caption).slice(0, 400),
+        image, imgDesc: limitImageDescription(imgDesc,getSettings()), caption: String(caption).slice(0, 400),
         time: Date.now(), likes: 0, liked: false, comments: [],
     };
     post.rpAt = storyTimestampFromReal(post.time);
@@ -785,7 +786,7 @@ export function postOf({ image = null, imgDesc = '', caption = '', price = 0 }) 
     const s = getSocial();
     const post = {
         id: genId(), author: getUserName(), ak: 'user', kind: 'of',
-        image, imgDesc: String(imgDesc).slice(0, 200), caption: String(caption).slice(0, 400),
+        image, imgDesc: limitImageDescription(imgDesc,getSettings()), caption: String(caption).slice(0, 400),
         price: Math.max(0, roundMoney(price)),
         time: Date.now(), likes: 0, liked: false, tips: 0, comments: [],
     };
@@ -908,7 +909,7 @@ ${wantDesc
     if (wantDesc) {
         const obj = parseJsonObject(rawOf);
         if (obj) {
-            const desc = String(obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000);
+            const desc = limitImageDescription(String(obj.photo_description || '').replace(/\s*\n+\s*/g, ' '),getSettings());
             if (desc) post.imgDesc = desc;
             parsed = obj.comments;
         }
@@ -1419,6 +1420,9 @@ function withDeadline(promise, milliseconds, label) {
 }
 
 async function socialGen(prompt, options = {}) {
+    // Character budget for description tasks, not ordinary messages or provider tags.
+    if(/"(?:photo|photo_description)"\s*(?:[:=—])|Describe the attached image/i.test(prompt))
+        prompt+='\n'+imageDescriptionRule(getSettings());
     const owner=getMeta(), label=options.imageText?'image':options.app||'phone';
     const id=options.storyClock?null:beginGeneration(owner,label);
     let error=null;
@@ -1644,7 +1648,7 @@ export async function describePostImage(post) {
 // описание «вслепую» = галлюцинация). Возвращает строку или ''.
 export async function describeImage(image) {
     if (!image) return '';
-    const task = 'Describe the attached image in one concise factual paragraph: subjects, pose, expression, clothing, setting, lighting and legible text. Do not infer unseen details. Return only the description, or an empty string if unreadable. ' + uiLangLine();
+    const task = 'Describe the attached image in factual visual detail: subjects, pose, expression, clothing, setting, lighting and legible text. Do not infer unseen details. Return only the description, or an empty string if unreadable. ' + uiLangLine();
     try {
         // Бюджет вижн-запроса берём из настроек текстовой модели телефона.
         // quietImage-фолбэк УДАЛЁН: он гнал полный контекст с пресетом (10к+ токенов),
@@ -1657,10 +1661,10 @@ export async function describeImage(image) {
         }
         // Полный текст: сколько описал — столько и в пост (абзацы схлопываются
         // в одну строку, чтобы не рвать разметку сообщения)
-        return raw
+        return limitImageDescription(raw
             .replace(/<!--[\s\S]*?-->/g, '')
             .replace(/^["'«]|["'»]$/g, '')
-            .trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000);
+            .trim().replace(/\s*\n+\s*/g, ' '),getSettings());
     } catch (e) {
         console.warn('[GlassPhone] describeImage failed:', e);
         return '';
@@ -1729,12 +1733,12 @@ Return JSON only: {"photo_description":"","replies":[{"from":"canonical sender",
             from, text: String(reply.text || '').trim().slice(0, 1800),
             forward: messageForward(reply.forward),
             ...(reply.voice ? { voice: true } : {}),
-            ...(reply.photo ? { photo: String(reply.photo).slice(0, 1000) } : {}),
+            ...(reply.photo ? { photo: limitImageDescription(reply.photo,getSettings()) } : {}),
             bank: isPhoneAppInstalled('bank') && !regenerate && !groupEvent && Array.isArray(reply.bank) ? reply.bank.slice(0, 5) : [],
             plans: isPhoneAppInstalled('calendar') && !regenerate && !groupEvent && Array.isArray(reply.plans) ? reply.plans.slice(0, 5) : [],
         };
     }).filter(reply => reply.from && (reply.text || reply.forward || reply.photo)).slice(0,isGroup?GROUP_REPLY_LIMIT:5);
-    return { desc: String(separatePhoto || obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000), replies };
+    return { desc: limitImageDescription(String(separatePhoto || obj.photo_description || '').replace(/\s*\n+\s*/g, ' '),getSettings()), replies };
 }
 
 export async function generateProfileFromSources(name,mode,sources){
@@ -2010,14 +2014,14 @@ export async function regenerateIgPost(id) {
     const prompt = `${await taskHeader(`rewrite ONE Instagram post by ${post.author} for the feed on ${getUserName()}'s phone.`,{contactNames:[post.author]})}
 ${contactsBlock()}
 Previous version (write a DIFFERENT one, same author, same voice): photo was "${String(post.imgDesc || '').slice(0, 200)}", caption "${String(post.caption || '').slice(0, 200)}"
-Return the new photo description (what is IN the frame, one vivid sentence) and its caption (short, the way this person writes).
+Return the new photo description (what is IN the frame, with concrete visual detail) and its caption (short, the way this person writes).
 ${uiLangLine()}
 ${JSON_RULES}
 Format: [{"photo":"what the frame shows","caption":"..."}]`;
     const arr = await socialGenArray(prompt, { app: 'ig', maxTokens: 500, prefill: '[{"photo":"' });
     const it = Array.isArray(arr) && arr[0] ? arr[0] : null;
     if (!it || (!it.photo && !it.caption)) return false;
-    post.imgDesc = String(it.photo || '').slice(0, 200);
+    post.imgDesc = limitImageDescription(it.photo,getSettings());
     post.caption = String(it.caption || '').slice(0, 400);
     post.image = null;        // прежняя картинка иллюстрировала другой кадр
     post.comments = [];
@@ -2195,7 +2199,7 @@ Generate 5-8 Instagram posts with a VISIBLE MIX of recurring AU characters and u
 1. Posts from known characters — in character (their aesthetic, their life).
 2. Posts from invented accounts fitting the setting (places, food, aesthetics, memes). These are STRANGERS unrelated to ${getUserName()} — their photos must NOT feature ${getUserName()} or the main story characters.
 
-Each post: "photo" = short visual description of the photo (what's in the frame, 5-15 words), "caption" = post caption (may include hashtags), max 200 chars. NO emojis.
+Each post: "photo" = vivid visual description of the photo (what is in the frame), "caption" = post caption (may include hashtags), max 200 chars. NO emojis.
 ${uiLangLine()}
 ${JSON_RULES}
 Format: [{"author":"Имя","photo":"описание кадра","caption":"...","type":"contact|random"},...]`;
@@ -2214,7 +2218,7 @@ Format: [{"author":"Имя","photo":"описание кадра","caption":"...
         feed.unshift({
             id: genId(), author: String(it.author),
             ak: it.type === 'contact' ? resolveAuthorKey(it.author) : (narratorMode() && resolveAuthorKey(it.author).startsWith('cast:') ? resolveAuthorKey(it.author) : 'random'),
-            image: null, imgDesc: String(it.photo || '').slice(0, 200),
+            image: null, imgDesc: limitImageDescription(it.photo,getSettings()),
             caption: String(it.caption || '').slice(0, 400),
             time: Date.now() - Math.floor(Math.random() * 7200000),
             likes: Math.floor(Math.random() * 120) + 3, liked: false, comments: [],
@@ -2263,7 +2267,7 @@ Format: [{"from":"sender: short name or a phone number in the local format","tex
 export async function generateChannels(existing = []) {
     requirePhoneApp('chans');
     const prompt = `${await taskHeader(`invent Telegram-style channels ${getUserName()} could come across on their phone.`)}
-Invent 3-4 channels that belong to THIS world and city: local news and incidents, weather and transport, a neighbourhood or campus channel, a hobby/fandom one, a small blog run by someone they might know. For each: name, one-line description, who runs it (a display name or a nickname), a believable subscriber count as a NUMBER, and 3-4 recent posts — short, concrete, in the voice of that channel. A post may have "photo" — one sentence of what the picture shows (or "" for a text-only post).
+Invent 3-4 channels that belong to THIS world and city: local news and incidents, weather and transport, a neighbourhood or campus channel, a hobby/fandom one, a small blog run by someone they might know. For each: name, one-line description, who runs it (a display name or a nickname), a believable subscriber count as a NUMBER, and 3-4 recent posts — short, concrete, in the voice of that channel. A post may have "photo" — a concrete visual description of what the picture shows (or "" for a text-only post).
 ${existing.length ? `Channels they already see (do NOT duplicate): ${existing.join('; ')}` : ''}
 ${uiLangLine()}
 ${JSON_RULES}
@@ -2276,7 +2280,7 @@ export async function generatePersonChannel(person) {
     requirePhoneApp('chans');
     const prompt = `${await taskHeader(`invent the personal channel that ${person} keeps on their phone (Telegram-style).`,{contactNames:[person]})}
 ${person} is someone ${getUserName()} knows personally. This is NOT a news outlet and NOT a media project — it is their own channel: what THIS person would broadcast about their life, work, obsessions and moods, in their own voice, with their own habits of writing (length, punctuation, humour or the lack of it).
-Give it: "name" — how they themselves called the channel (their wording: a nickname, an in-joke, a flat statement), "desc" — one line under the title, "subs" — how many people read it, a believable NUMBER for a private person (dozens to a few thousand, more only if they are locally famous), "posts" — 3-4 recent entries, tied to the current moment of the roleplay where it makes sense. A post may carry "photo": one sentence of what the picture shows, or "" for a text-only one.
+Give it: "name" — how they themselves called the channel (their wording: a nickname, an in-joke, a flat statement), "desc" — one line under the title, "subs" — how many people read it, a believable NUMBER for a private person (dozens to a few thousand, more only if they are locally famous), "posts" — 3-4 recent entries, tied to the current moment of the roleplay where it makes sense. A post may carry "photo": a concrete visual description of what the picture shows, or "" for a text-only one.
 ${uiLangLine()}
 ${JSON_RULES}
 Format: [{"name":"...","desc":"...","subs":320,"posts":[{"text":"...","photo":""}]}]`;
@@ -2289,7 +2293,7 @@ export async function generateChannelPosts(channel, existing = []) {
     const prompt = `${await taskHeader(`write new posts for the channel «${channel.name}» on ${getUserName()}'s phone.`,{contactNames:channel.author?[channel.author]:[]})}
 Channel: «${channel.name}»${channel.desc ? ` — ${channel.desc}` : ''}${channel.author ? `, run by ${channel.author}` : ''}, ${channel.subs} subscribers.
 ${existing.length ? `Its latest posts (continue the tone, do NOT repeat):\n${existing.slice(0, 5).map(x => `- ${x}`).join('\n')}` : ''}
-Write 2-4 new posts as this channel would publish them right now — tied to the current moment of the roleplay if it is relevant to them. Keep them short and concrete. "photo" — one sentence of what the picture shows, or "" for text-only.
+Write 2-4 new posts as this channel would publish them right now — tied to the current moment of the roleplay if it is relevant to them. Keep them short and concrete. "photo" — a concrete visual description of what the picture shows, or "" for text-only.
 ${uiLangLine()}
 ${JSON_RULES}
 Format: [{"text":"...","photo":""}]`;
@@ -2421,7 +2425,7 @@ Channel: «${channel.name}»${channel.desc ? ` — ${channel.desc}` : ''}, ${cha
 Post: ${post.text || post.imgDesc || '(photo)'}${post.image && !separatePhoto ? ' (the ACTUAL image is attached — look at it and react to what you see)' : ''}${separatePhoto ? `\nVisible photo contents: ${JSON.stringify(post.imgDesc)}` : ''}
 ${contactsBlock()}
 Return:
-${wantDesc ? '"photo" — one sentence describing what is ACTUALLY on the attached image.\n' : ''}"reactions" — 1-3 of ${CHAN_REACT_LINE}, with a plausible count each: [{"emoji":"🔥","n":24}]
+${wantDesc ? '"photo" — a factual visual description of what is ACTUALLY on the attached image.\n' : ''}"reactions" — 1-3 of ${CHAN_REACT_LINE}, with a plausible count each: [{"emoji":"🔥","n":24}]
 ${post.commentsOn ? '"comments" — 2-4 comments under the post (known characters in character + strangers under nicknames); use "reply_to" when answering another commenter.' : '"comments" — [] (the discussion is closed for this post)'}
 "dms" — 0-2 people who would rather write PRIVATELY than comment (someone close, jealous, worried, or with something to hide): [{"from":"Имя СТРОГО из её контактов","text":"short in-character message about this exact post"}]. Otherwise [].
 "new_subs" — how many subscribers this post brings, a small realistic NUMBER (can be 0 or negative if it would push people away).
@@ -2713,7 +2717,7 @@ ${formatLine}`;
     if (wantDesc) {
         const obj = parseJsonObject(raw);
         if (obj) {
-            const desc = String(obj.photo_description || '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 3000);
+            const desc = limitImageDescription(String(obj.photo_description || '').replace(/\s*\n+\s*/g, ' '),getSettings());
             if (desc) {
                 post.imgDesc = desc;
             }

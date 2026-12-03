@@ -1,3 +1,4 @@
+import { DEFAULT_IMAGE_DESCRIPTION_LIMIT, normalizeImageDescriptionLimit } from './image-description-limit.js';
 import { isPhoneOnlyClockMessage } from './story-clock-guard.js';
 import { registerPhoneSettings } from './phone-settings.js';
 import { clockPostCount } from './story-clock-sync.js';
@@ -172,6 +173,8 @@ function setupSettingsPanel() {
             <div class="gp-settings-group-body gp-settings-grid">
                 <label class="gp-settings-field gp-settings-wide"><span>Текстовый профиль для изображений</span><select id="gp-set-imgtextprofile" class="text_pole"></select><small>Описание фотографий, подготовка внешности и Booru-тегов. Для чтения фото нужна vision-модель. Внешний блок сохраняет свой API.</small></label>
                 <label class="gp-settings-field"><span>Максимум токенов для изображений</span><input type="number" id="gp-set-imgtexttokens" class="text_pole gp-settings-number" min="0" step="1" inputmode="numeric" value="${normalizePhoneTokenLimit(s.imageTextMaxTokens)}"><small>0 = из пресета отдельного профиля; если профиль не выбран — как у телефона.</small></label>
+                <label class="gp-settings-field"><span>Максимум символов описания изображения</span><input type="number" id="gp-set-imgdescchars" class="text_pole gp-settings-number" min="1" step="1" inputmode="numeric" value="${normalizeImageDescriptionLimit(s.imageDescriptionMaxChars)}" ${s.imageDescriptionUnlimited===true?'disabled':''}><small>Для описаний MMS, фото, постов, сторис и каналов. По умолчанию ${DEFAULT_IMAGE_DESCRIPTION_LIMIT} символов.</small></label>
+                <div class="gp-settings-checks"><label><input type="checkbox" id="gp-set-imgdescunlimited" ${s.imageDescriptionUnlimited===true?'checked':''}><span>Без ограничения длины описания</span></label><small>Не отменяет лимит токенов модели или генератора.</small></div>
                 <label class="gp-settings-field gp-settings-wide"><span>Модель картинок</span><span class="gp-settings-control-row"><input type="text" id="gp-set-imgmodel" class="text_pole" list="gp-imgmodels" placeholder="авто"><datalist id="gp-imgmodels"></datalist><button class="menu_button gp-settings-icon-button" id="gp-imgmodel-refresh" type="button" title="Загрузить список моделей" aria-label="Загрузить список моделей"><i class="fa-solid fa-rotate"></i></button></span></label>
                 <label class="gp-settings-field gp-hidden" id="gp-imgcfg-row"><span>Картинко-расширение</span><select id="gp-set-imgcfg" class="text_pole"></select></label>
                 <label class="gp-settings-field"><span>Профиль картинко-расширения</span><select id="gp-set-imgprofile" class="text_pole"></select></label>
@@ -595,6 +598,15 @@ function setupSettingsPanel() {
         getSettings().imageTextMaxTokens = value;
         saveSettingsDebounced();
     });
+    const saveImageDescriptionLimit=()=>{
+        const field=document.getElementById('gp-set-imgdescchars'),unlimited=document.getElementById('gp-set-imgdescunlimited');
+        if(!field||!unlimited)return;
+        const settings=getSettings(),value=normalizeImageDescriptionLimit(field.value);
+        settings.imageDescriptionMaxChars=value;settings.imageDescriptionUnlimited=unlimited.checked;
+        field.value=value;field.disabled=unlimited.checked;
+        saveSettingsDebounced();invalidateChatCache();updatePhoneInjection();
+    };
+    $('#gp-set-imgdescchars, #gp-set-imgdescunlimited').on('change',saveImageDescriptionLimit);
     const clockMarkerFields={'gp-set-clock-time-start':'storyClockTimeStart','gp-set-clock-time-end':'storyClockTimeEnd','gp-set-clock-date-start':'storyClockDateStart','gp-set-clock-date-end':'storyClockDateEnd'};
     function showClockMode(){
         const ai=getSettings().storyClockMode==='ai';

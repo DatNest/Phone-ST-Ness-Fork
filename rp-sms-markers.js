@@ -1,6 +1,6 @@
 // Literal block delimiters and constrained placeholders; never execute user regex.
 export const defaultSmsMarkers={enabled:false,every:2,start:'>',end:'\\n',template:'{time} | {name}: {text}'};
-const PARSER_REVISION=2;
+const PARSER_REVISION=3;
 const spacing=v=>String(v??'').replace(/\r\n?/g,'\n').replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g,' ').replace(/[\u200b\u2060\ufeff]/g,'');
 const decode=v=>spacing(String(v??'').slice(0,512).replace(/\\n/g,'\n').replace(/\\t/g,'\t'));
 const escape=v=>v.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\$&');
@@ -66,7 +66,7 @@ export function parseMarkedSms(raw,settings,diagnostic=null){
    const photo=value.match(/\[(?:Фото(?:графия)?|Photo|Image)\s*:\s*([^\]]+)\]/iu);
    const name=m.groups.name.trim(),to=m.groups.to?.trim()||'',time=m.groups.time.replace(/\s/g,'').padStart(5,'0');
    if(!name||!/\p{L}/u.test(name))continue;
-   out.push({name,to,time,date:parseSmsDate(m.groups.date),text:(photo?value.replace(photo[0],''):value).trim().slice(0,2000),photoDesc:photo?photo[1].trim().slice(0,1000):'',offset:block.offset+m.index});
+   out.push({name,to,time,date:parseSmsDate(m.groups.date),text:(photo?value.replace(photo[0],''):value).trim().slice(0,2000),photoDesc:photo?photo[1].trim():'',offset:block.offset+m.index});
   }
  }
  return out;
@@ -89,11 +89,14 @@ export function buildMarkedSmsSnapshot(message,settings,external=true){
  if(old?.source===source&&old?.config===config&&old?.revision===PARSER_REVISION)return old;
  const rows=[],counts=new Map(),oldRows=new Map((old?.rows||[]).map(r=>[r.id,r])),diagnostic={blocks:0};
  for(const [s,raw] of sources(message,external).entries()){
-  const local=new Map();
+  const local=new Map(),legacyCounts=new Map();
   for(const row of parseMarkedSms(raw,cfg,diagnostic)){
    const content=JSON.stringify([row.name.toLowerCase(),row.to.toLowerCase(),row.time,row.date?.label||'',row.text,row.photoDesc]),n=(local.get(content)||0)+1;local.set(content,n);
    if(n<=(counts.get(content)||0))continue;
-   const id=signature(content)+':'+n,prev=oldRows.get(id);
+   const legacyContent=JSON.stringify([row.name.toLowerCase(),row.to.toLowerCase(),row.time,row.date?.label||'',row.text,row.photoDesc.slice(0,1000)]);
+   const legacyN=(legacyCounts.get(legacyContent)||0)+1;legacyCounts.set(legacyContent,legacyN);
+   const fullId=signature(content)+':'+n,legacyId=signature(legacyContent)+':'+legacyN;
+   const prev=oldRows.get(fullId)||oldRows.get(legacyId),id=prev?.id||fullId;
    rows.push({...row,id,offset:prev?.offset??(row.offset+s*1000000),...(prev?.img?{img:prev.img}:{}),...(prev?.photoEdit?{photoEdit:prev.photoEdit}:{})});
   }
   for(const [k,n] of local)counts.set(k,Math.max(n,counts.get(k)||0));

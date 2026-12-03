@@ -25,7 +25,7 @@ test('SMS attachment drafts do not cross RP chats or recipients',()=>{
 test('Described MMS tokens preserve captions and remain safe in existing phone tags',()=>{
     const desc=normalizeSmsPhotoDescription('  Coffee\n *sunrise* <!-- --> ');
     assert.equal(desc,'Coffee ∗sunrise∗ ‹!-- --›');
-    assert.equal(normalizeSmsPhotoDescription('x'.repeat(250)).length,SMS_PHOTO_DESCRIPTION_LIMIT);
+    assert.equal(normalizeSmsPhotoDescription('x'.repeat(SMS_PHOTO_DESCRIPTION_LIMIT+50)).length,SMS_PHOTO_DESCRIPTION_LIMIT);
     for(const en of [false,true]){
         const token=smsPhotoToken(desc,en);
         assert.equal((token+' caption').replace(/\*(?:фото|photo):[^*]*\*\s*/i,''),'caption');
@@ -43,7 +43,7 @@ test('One SMS composer supports both file and description paths; existing genera
     assert.match(ui,/commitAttachment\(\{description\}\)/);
     assert.match(ui,/if \(draftDesc\) markerBase\.photo = draftDesc/);
     assert.match(ui,/image:draftImg, photoDescription:draftDesc/);
-    assert.match(ui,/imgDesc:mmsImageDescription\(m\),author,ak:mine\?'user'/);
+    assert.match(ui,/imgDesc:mmsImageDescription\(m,getSettings\(\)\),author,ak:mine\?'user'/);
     assert.match(ui,/rewriteSmsTag\(m, t, \(j\) => \{ j\.img = src; \}\)/);
     assert.doesNotMatch(ui,/_smsDraftImage/);
     assert.match(state,/if \(body \|\| entry\.img \|\| entry\.photoDesc\) pushMsg/);
@@ -71,12 +71,12 @@ test('MMS editing and immediate generation are independent controls',()=>{
     assert.match(ui,/data-mmsedit="\$\{mi\}"/);
     assert.match(ui,/data-mmsgen="\$\{mi\}"/);
     assert.match(edit,/openPhoneSheet\(/);
-    assert.match(edit,/applyMmsDescriptionEdit\(j,m,description\)/);
+    assert.match(edit,/applyMmsDescriptionEdit\(j,m,description,getSettings\(\)\)/);
     assert.doesNotMatch(edit,/requestPostImage|chooseImageRepeat|generatePostImage\(/);
     assert.match(generate,/requestPostImage\(post,status=>/);
-    assert.match(generate,/imgDesc:mmsImageDescription\(m\)/);
+    assert.match(generate,/imgDesc:mmsImageDescription\(m,getSettings\(\)\)/);
     assert.doesNotMatch(generate,/chooseImageRepeat|openPhoneSheet|generatePostImage\(/);
     assert.doesNotMatch(actions,/editDescription|data-mms-edit/);
-    assert.match(state,/entry.photoGenDesc=j.photoEdit.slice\(0,1000\)/);
+    assert.match(state,/entry.photoGenDesc=limitImageDescription\(j.photoEdit,getSettings\(\)\)/);
     assert.match(markers,/prev\?\.photoEdit\?\{photoEdit:prev.photoEdit\}/);
 });

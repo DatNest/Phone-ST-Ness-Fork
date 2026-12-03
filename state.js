@@ -1,3 +1,4 @@
+import { limitImageDescription, DEFAULT_IMAGE_DESCRIPTION_LIMIT } from './image-description-limit.js';
 import { readLocalStoryClock } from './story-clock-markers.js';
 import { effectiveMarkerProfile,usesSharedMarkers,changeMarkerScope,writeMarkerProfile } from './rp-marker-scope.js';
 import {cleanGroupNotes,uniqueMembers,membershipChange,groupEventText} from './group-sms-core.js';
@@ -95,6 +96,8 @@ const defaultSettings = () => ({
     socialMaxTokens: 0,
     imageTextProfileId: '', // '' = phone's text connection
     imageTextMaxTokens: 0, // 0 = selected image preset or phone limit
+    imageDescriptionMaxChars: DEFAULT_IMAGE_DESCRIPTION_LIMIT,
+    imageDescriptionUnlimited: false,
     // Квадрат 1:1 для инста-постов
     imageGenSquare: true,
     // Промпт-префикс картинок (стиль/кадр). Описание поста и запрет рисовать
@@ -1383,8 +1386,8 @@ function scanChatUncached() {
                     const ei = extraImageOf(msg);
                     if (ei) entry.img = ei;
                 }
-                if (j.photo) entry.photoDesc = String(j.photo).slice(0, 200);
-                if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=j.photoEdit.slice(0,1000);
+                if (j.photo) entry.photoDesc = limitImageDescription(j.photo,getSettings());
+                if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=limitImageDescription(j.photoEdit,getSettings());
                 if (j.shot) entry.shot = j.shot;
                 if (groupName) {
                     if (body || entry.img || entry.photoDesc) pushMsg(`group:${keyOf(groupName)}`, entry, groupName);
@@ -1445,8 +1448,8 @@ function scanChatUncached() {
                 };
                 if(typeof j.deliveryId==='string'&&/^sms[a-z0-9]{1,40}$/.test(j.deliveryId)&&Number.isInteger(j.deliveryOrder)&&j.deliveryOrder>=0&&j.deliveryOrder<GROUP_REPLY_LIMIT){entry.deliveryId=j.deliveryId;entry.deliveryOrder=j.deliveryOrder;}
                 // ММС от персонажа: описание фото → стеклянная заглушка в пузыре
-                if (j.photo) entry.photoDesc = String(j.photo).slice(0, 200);
-                if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=j.photoEdit.slice(0,1000);
+                if (j.photo) entry.photoDesc = limitImageDescription(j.photo,getSettings());
+                if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=limitImageDescription(j.photoEdit,getSettings());
                 // Голосовое: text = расшифровка, в пузыре рисуем дорожку
                 if (j.voice) entry.voice = true;
                 // Сгенерированное фото ММС (кнопка на заглушке пишет img в тег)
@@ -1489,7 +1492,7 @@ function scanChatUncached() {
                 const rpDate=markedDate?.day&&markedDate?.month?String(markedDate.day).padStart(2,'0')+'.'+String(markedDate.month).padStart(2,'0'):'';
                 pushMsg(peer,{dir,text:row.text,idx:i,time:markedTime,rpTime:row.time,rpDate,from:dir==='in'?peer:undefined,
                     tagStart:10000000+row.offset,eventId,rpInferred:true,rpMarked:true,rpMarkerHidden:hidden,rpMarkerId:row.id,
-                    photoDesc:row.photoDesc||undefined,photoGenDesc:row.photoEdit||undefined,img:row.img||undefined,
+                    photoDesc:limitImageDescription(row.photoDesc,getSettings())||undefined,photoGenDesc:limitImageDescription(row.photoEdit,getSettings())||undefined,img:row.img||undefined,
                     reactions:smsReactions(Array.isArray(getMeta().rpSmsReactions[eventId])?{reactions:getMeta().rpSmsReactions[eventId]}:{react:getMeta().rpSmsReactions[eventId]})});
                 addContact(peer,'','rp-sms-marker',true);
             }
