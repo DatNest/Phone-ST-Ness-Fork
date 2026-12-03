@@ -11,7 +11,7 @@ const clamp=(value,fallback,min,max)=>Number.isFinite(Number(value))&&value!==nu
 function normalize(value={}){
     const v=value&&typeof value==='object'?value:{};
     return {clockSize:clamp(v.clockSize,68,40,110),clockWeight:[200,400,650].includes(Number(v.clockWeight))?Number(v.clockWeight):200,
-        clockColor:/^#[0-9a-f]{6}$/i.test(String(v.clockColor||''))?v.clockColor:'',showDate:v.showDate!==false,
+        clockColor:/^#[0-9a-f]{6}$/i.test(String(v.clockColor||''))?v.clockColor:'',showDate:v.showDate!==false,fingerprintUnlock:v.fingerprintUnlock!==false,
         wallpaperMode:['phone','image','none'].includes(v.wallpaperMode)?v.wallpaperMode:'phone',image:typeof v.image==='string'?v.image:'',dim:clamp(v.dim,0,0,.9)};
 }
 export function lockAppearance(){return normalize(appearanceSettings().lockAppearance);}
@@ -48,12 +48,13 @@ function clockText(){
 export function editLockAppearance(screen,api){
     const root=getMeta(),draft=lockAppearance(),text=clockText();let objectUrl='',busy=false,upload=null;
     const shade=openPhoneSheet(screen,L('Экран блокировки','Lock screen'),
-        '<div class="gp-lock-appearance-stage"><div class="gp-lock-preview"><div class="gp-lock-preview-wall"></div><div class="gp-lock-top"><div class="gp-lock-clock">'+text.time+'</div><div class="gp-lock-date">'+esc(text.date)+'</div></div><div class="gp-lock-preview-hint">'+I('fa-lock')+'</div></div></div>'+
+        '<div class="gp-lock-appearance-stage"><div class="gp-lock-preview"><div class="gp-lock-preview-wall"></div><div class="gp-lock-top"><div class="gp-lock-clock">'+text.time+'</div><div class="gp-lock-date">'+esc(text.date)+'</div></div><div class="gp-lock-preview-hint">'+I(draft.fingerprintUnlock?'fa-fingerprint':'fa-lock')+'</div></div></div>'+
         '<div class="gp-thread-appearance gp-lock-appearance-controls"><h2>'+L('Часы','Clock')+'</h2><section class="gp-appearance-card gp-lock-clock-controls">'+
         '<label class="gp-appearance-slider" for="gp-lock-clock-size"><span>'+L('Размер часов','Clock size')+'<output id="gp-lock-size-value"></output></span><input type="range" min="40" max="110" step="1" id="gp-lock-clock-size" value="'+draft.clockSize+'"></label>'+
         '<div class="gp-lock-weight" role="group" aria-label="'+L('Начертание часов','Clock weight')+'">'+[[200,L('Тонкие','Thin')],[400,L('Обычные','Regular')],[650,L('Жирные','Bold')]].map(([w,label])=>'<button type="button" data-lock-weight="'+w+'" style="font-weight:'+w+'">'+label+'</button>').join('')+'</div>'+
         '<label class="gp-appearance-color-row" for="gp-lock-clock-color"><span>'+L('Цвет часов','Clock color')+'</span><input type="color" id="gp-lock-clock-color" value="'+(draft.clockColor||'#ffffff')+'"></label><button type="button" class="gp-lock-theme-color" id="gp-lock-theme-color">'+L('Цвет из темы телефона','Use phone theme color')+'</button>'+
         '<label class="gp-lock-show-date"><span>'+L('Показывать дату','Show date')+'</span><input type="checkbox" id="gp-lock-show-date" '+(draft.showDate?'checked':'')+'></label></section>'+
+        '<h2>'+L('Разблокировка','Unlock')+'</h2><section class="gp-appearance-card"><label class="gp-lock-show-date gp-lock-unlock-setting"><span>'+L('Отпечаток пальца · одно касание','Fingerprint · one tap')+'</span><input type="checkbox" id="gp-lock-fingerprint-enabled" '+(draft.fingerprintUnlock?'checked':'')+'></label><small>'+L('Имитация сканера. Открывает телефон без свайпа.','Simulated scanner. Opens the phone without swiping.')+'</small></section>'+
         '<h2>'+L('Обои блокировки','Lock screen wallpaper')+'</h2><section class="gp-appearance-card gp-appearance-wall">'+
         '<label class="gp-appearance-wall-mode"><span>'+L('Фон экрана','Screen background')+'</span><select id="gp-lock-wall-mode"><option value="phone">'+L('Как на главном экране','Same as home screen')+'</option><option value="image">'+L('Своя картинка','Custom image')+'</option><option value="none">'+L('Без обоев','No wallpaper')+'</option></select></label>'+
         '<input type="file" accept="image/*" id="gp-lock-wall-file" hidden><button type="button" class="gp-widget-file-button" id="gp-lock-wall-pick">'+I('fa-image')+' '+L('Загрузить картинку','Upload an image')+'</button><small id="gp-lock-wall-filename"></small>'+
@@ -66,7 +67,7 @@ export function editLockAppearance(screen,api){
     const preview=shade.querySelector('.gp-lock-preview'),wall=shade.querySelector('.gp-lock-preview-wall'),mode=shade.querySelector('#gp-lock-wall-mode'),file=shade.querySelector('#gp-lock-wall-file'),url=shade.querySelector('#gp-lock-wall-url');
     mode.value=draft.wallpaperMode;
     const update=()=>{
-        clockStyles(preview,draft);shade.querySelector('#gp-lock-size-value').value=Math.round(draft.clockSize)+' px';shade.querySelector('#gp-lock-dim-value').value=Math.round(draft.dim*100)+'%';
+        clockStyles(preview,draft);preview.querySelector('.gp-lock-preview-hint').innerHTML=I(draft.fingerprintUnlock?'fa-fingerprint':'fa-lock');shade.querySelector('#gp-lock-size-value').value=Math.round(draft.clockSize)+' px';shade.querySelector('#gp-lock-dim-value').value=Math.round(draft.dim*100)+'%';
         const image=draft.wallpaperMode==='phone'?appearanceSettings().wallpaper||'':draft.wallpaperMode==='image'?objectUrl||draft.image:'';
         background(wall,image,draft.dim);preview.classList.toggle('gp-lock-preview-inherit',draft.wallpaperMode==='phone'&&!!image);
         shade.querySelectorAll('[data-lock-weight]').forEach(b=>{const active=Number(b.dataset.lockWeight)===draft.clockWeight;b.classList.toggle('gp-active',active);b.setAttribute('aria-pressed',String(active));});
@@ -76,6 +77,7 @@ export function editLockAppearance(screen,api){
     shade.querySelector('#gp-lock-clock-color').oninput=e=>{draft.clockColor=e.target.value;update();};
     shade.querySelector('#gp-lock-theme-color').onclick=()=>{draft.clockColor='';update();};
     shade.querySelector('#gp-lock-show-date').onchange=e=>{draft.showDate=e.target.checked;update();};
+    shade.querySelector('#gp-lock-fingerprint-enabled').onchange=e=>{draft.fingerprintUnlock=e.target.checked;update();};
     shade.querySelectorAll('[data-lock-weight]').forEach(b=>b.onclick=()=>{draft.clockWeight=Number(b.dataset.lockWeight);update();});
     mode.onchange=()=>{draft.wallpaperMode=mode.value;update();};
     shade.querySelector('#gp-lock-wall-pick').onclick=()=>file.click();

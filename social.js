@@ -2952,8 +2952,12 @@ export function getContactAvatar(key) {
     const m = getMeta();
     // Приоритет: загруженная вручную → карточка персонажа ST → реф NPC
     const canonical=resolveContactKey(key);
+    const saved=m.avatars?.[canonical];
+    if(saved)return saved;
     const alias=(m.avatars&&Object.entries(m.avatars).find(([k])=>resolveContactKey(k)===canonical)?.[1])||'';
-    return (m.avatars&&m.avatars[canonical]) || alias || charCardAvatar(canonical) || npcAvatar(canonical);
+    // Group avatars are explicit images, never a member's automatic portrait.
+    if(canonical.startsWith('group:'))return alias;
+    return alias || charCardAvatar(canonical) || npcAvatar(canonical);
 }
 // Аватар по имени автора (для лент)
 export function avatarForAuthor(ak, name = '') {

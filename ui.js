@@ -14,7 +14,7 @@ import { parsePhoneJson, normalizePhoneSpaces, normalizePhoneTextNodes } from '.
 import { renderPhoneSettings, parkPhoneSettings } from './phone-settings.js';
 import { subscribeGeneration, generationSnapshot, clearGenerationError } from './phone-generation-status.js';
 import { currencyInfo, currencyStep } from './currencies.js';
-import { applyLockAppearance, clearLockAppearance, editLockAppearance } from './lock-appearance.js';
+import { applyLockAppearance, clearLockAppearance, editLockAppearance, lockAppearance } from './lock-appearance.js';
 import { openPhoneContactEditor } from './contact-editor.js';
 import { openGroupComposer } from './group-composer.js';
 import { decorateThreadHeader } from './thread-profile.js';
@@ -1479,18 +1479,20 @@ function renderLock(screen) {
                     </div>`).join('')}
             </div>
             <div class="gp-lock-bottom">
-                <div class="gp-lock-hint">${ic('fa-chevron-up')} Смахни вверх</div>
+                ${lockAppearance().fingerprintUnlock?`<button type="button" class="gp-lock-fingerprint" data-gp-fingerprint aria-label="${lang()==='en'?'Tap to unlock':'Нажми для разблокировки'}">${ic('fa-fingerprint')}</button><div class="gp-lock-fingerprint-label">${lang()==='en'?'Tap to unlock':'Коснись для разблокировки'}</div>`:''}
+                <button type="button" class="gp-lock-hint">${ic('fa-chevron-up')} ${lang()==='en'?'Swipe up':'Смахни вверх'}</button>
             </div>
         </div>`;
 
     applyLockAppearance(screen);
     // Unlock the lightweight home view, not a long previously opened app.
-    const unlock = () => { goto('home'); };
+    const unlock = () => { if(isPhoneOpen()&&currentScreen==='lock')goto('home'); };
     screen.querySelectorAll('[data-lock-note]').forEach(el => el.addEventListener('click', () => {
         const n = notes[parseInt(el.getAttribute('data-lock-note'))];
         if (n) n.go(); else unlock();
     }));
     screen.querySelector('.gp-lock-hint')?.addEventListener('click', unlock);
+    screen.querySelector('[data-gp-fingerprint]')?.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();unlock();});
 
     const lock=screen.querySelector('#gp-lock');
     if(lock)bindLockSwipe(lock,()=>{if(isPhoneOpen()&&currentScreen==='lock')unlock();});
@@ -2124,9 +2126,10 @@ function renderList(screen) {
             ? `${senderPrefix}${esc(lastText.slice(0, 60))}`
             : '<span class="gp-prev-empty">Нет сообщений — напиши первым</span>';
         const time = t.last?.rpTime || (t.last?.time ? fmtTime(t.last.time) : '');
-        const ava = t.isGroup
+        const groupPhoto=getContactAvatar(t.key);
+        const ava = t.isGroup&&!groupPhoto
             ? `<div class="gp-avatar gp-avatar-group">${ic('fa-users')}</div>`
-            : avatarHtml(t.name, getContactAvatar(t.key));
+            : avatarHtml(t.name, groupPhoto);
         rows += `
         <div class="gp-row" data-key="${esc(t.key)}">
             ${ava}
@@ -2332,9 +2335,10 @@ function renderThread(screen) {
         ? `<div class="gp-bubble-wrap gp-in gp-typing-wrap" role="status" aria-label="Печатает"><small class="gp-typing-sender" ${!t.isGroup||!delivery?.sender?'hidden':''}>${esc(delivery?.sender||'')}</small><div class="gp-bubble gp-typing"><span></span><span></span><span></span></div></div>`
         : '';
 
-    const headerAva = t.isGroup
+    const headerPhoto=getContactAvatar(t.key);
+    const headerAva = t.isGroup&&!headerPhoto
         ? `<div class="gp-avatar gp-avatar-sm gp-avatar-group">${ic('fa-users')}</div>`
-        : `<span id="gp-ava-btn" title="Клик — загрузить фото контакта" style="cursor:pointer">${avatarHtml(t.name, getContactAvatar(t.key), 'gp-avatar gp-avatar-sm')}</span>`;
+        : `<span id="gp-ava-btn" title="Клик — загрузить фото контакта" style="cursor:pointer">${avatarHtml(t.name, headerPhoto, 'gp-avatar gp-avatar-sm')}</span>`;
     const blocked = !t.isGroup && isSmsBlocked(t.key);
     // Человек из Тиндера: показываем это прямо в шапке и даём вернуться к анкете —
     // иначе всё, что модель про него знает, для юзера невидимо

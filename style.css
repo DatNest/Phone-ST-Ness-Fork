@@ -6056,3 +6056,12 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone#gp-phone .gp-profile-surface .gp-member-color-row input[type=color]{width:38px!important;min-width:38px!important;height:32px!important;min-height:32px!important;flex:0 0 38px;padding:3px!important;cursor:pointer}
 #gp-phone#gp-phone .gp-member-color-row button{width:30px;height:32px;flex:0 0 30px;border-radius:8px;border:1px solid var(--gp-profile-line);background:var(--gp-profile-field);color:var(--gp-profile-ink);cursor:pointer}
 #gp-phone#gp-phone .gp-ps-row-head .gp-ps-same-book{font-size:20px!important;color:var(--gp-profile-ink)!important}
+
+/* Direct, accessible unlock. No biometric API or animation wait. */
+#gp-phone#gp-phone .gp-lock-bottom{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0 2px}
+#gp-phone#gp-phone .gp-lock-fingerprint{display:grid!important;place-items:center;width:58px;height:58px;min-width:58px;min-height:58px;padding:0!important;margin:0!important;border-radius:50%!important;border:1px solid rgba(255,255,255,.62)!important;background:rgba(22,22,27,.82)!important;color:#fff!important;box-shadow:none!important;text-shadow:none!important;font-size:28px!important;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#gp-phone#gp-phone .gp-lock-fingerprint:active{transform:scale(.94);background:#45454d!important}
+#gp-phone#gp-phone .gp-lock-fingerprint:focus-visible{outline:2px solid white;outline-offset:3px}
+#gp-phone#gp-phone .gp-lock-fingerprint-label{font:500 11px/1.35 system-ui,sans-serif;color:white;background:rgba(22,22,27,.82);padding:3px 8px;border-radius:12px}
+#gp-phone#gp-phone button.gp-lock-hint{background:transparent!important;color:var(--gp-text)!important;border:0!important;box-shadow:none!important;padding:4px 8px!important;margin:0!important;opacity:.85;min-height:24px}
+#gp-phone .gp-lock-unlock-setting{border-top:0;margin-top:0;padding-top:0}

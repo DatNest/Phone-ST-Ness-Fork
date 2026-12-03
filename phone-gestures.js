@@ -19,6 +19,8 @@ export function bindLockSwipe(lock,unlock){
   else{transform(0);timer=setTimeout(reset,duration);}
  }
  lock.addEventListener('pointerdown',event=>{
+  // A tap on the fingerprint button bypasses swipe capture completely.
+  if(event.target?.closest?.('[data-gp-fingerprint]'))return;
   if(event.button!==0||!event.isPrimary||timer!==null)return;
   g={id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now(),axis:'',height:Math.max(120,lock.clientHeight)};
   lock.dataset.gpGesturing='1';
@@ -42,7 +44,7 @@ export function bindLockSwipe(lock,unlock){
  });
  lock.addEventListener('pointercancel',reset);
  lock.addEventListener('lostpointercapture',()=>{if(g)reset();});
- lock.addEventListener('click',event=>{if(Date.now()<suppress){event.preventDefault();event.stopImmediatePropagation();}},true);
+ lock.addEventListener('click',event=>{if(event.target?.closest?.('[data-gp-fingerprint]'))return;if(Date.now()<suppress){event.preventDefault();event.stopImmediatePropagation();}},true);
  lock.addEventListener('wheel',event=>{if(event.deltaY>0&&timer===null)finish(true);},{passive:true});
  return reset;
 }
