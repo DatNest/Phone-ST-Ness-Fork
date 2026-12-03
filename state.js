@@ -18,7 +18,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.30';
+export const GP_VERSION = '2.60.0-ness.31';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -156,7 +156,9 @@ const defaultSettings = () => ({
     socialSystems: true,
 });
 
+let activeScanSettings=null,activeScanMeta=null,activeScanIdentities=null;
 export function getSettings() {
+    if(activeScanSettings)return activeScanSettings;
     if (!extension_settings[EXT_NAME]) {
         extension_settings[EXT_NAME] = defaultSettings();
     }
@@ -180,6 +182,7 @@ export function getSettings() {
 // ── Per-chat метаданные ──
 const repairedContactRoots = new WeakSet();
 export function getMeta() {
+    if(activeScanMeta)return activeScanMeta;
     const md = chat_metadata;
     if (!md[META_KEY]) {
         md[META_KEY] = { contacts: [], lastRead: {}, hidden: [] };
@@ -491,15 +494,19 @@ export function stripHandle(s) {
 
 // A contact keeps its original identity; address-book labels are personal aliases.
 export function resolveContactKey(value){
-    return resolveIdentity(getMeta(),value);
+    const meta=getMeta();
+    if(!activeScanIdentities)return resolveIdentity(meta,value);
+    const key=contactNameKey(value);
+    if(!activeScanIdentities.has(key))activeScanIdentities.set(key,resolveIdentity(meta,value));
+    return activeScanIdentities.get(key);
 }
 function rememberContact(name,key=resolveContactKey(name)){
     if(!key||key.startsWith('group:'))return;
     const m=getMeta(),ids=m.contactIdentities;
-    if(!Object.hasOwn(ids,key))ids[key]={originalName:cleanContactName(name||key),aliases:[]};
+    if(!Object.hasOwn(ids,key)){ids[key]={originalName:cleanContactName(name||key),aliases:[]};activeScanIdentities?.clear();}
     const item=ids[key];
     if(!Array.isArray(item.aliases))item.aliases=[];
-    if(!item.originalName||(item.originalName===key&&contactNameKey(name)===contactNameKey(key)))item.originalName=cleanContactName(name||key);
+    if(!item.originalName||(item.originalName===key&&contactNameKey(name)===contactNameKey(key))){const original=cleanContactName(name||key);if(item.originalName!==original){item.originalName=original;activeScanIdentities?.clear();}}
 }
 export function contactOriginalName(key,fallback=''){
     const k=resolveContactKey(key),m=getMeta();
@@ -704,8 +711,14 @@ export async function offloadMetaImages() {
 // а resolveAuthorKey звал scanChat внутри цикла по тегам, давая O(n²)
 // (чат 1000 сообщений ≈ 400+ мс на событие → заметные фризы).
 // Сигнатура дешёвая: длина чата + хвост последнего сообщения + версия метаданных.
+const phoneTextCache=new WeakMap();
 export function getPhoneMessageText(message) {
-    return readPhoneMessage(message, getSettings().externalBlocks !== false, stripThink);
+    if(!message||typeof message!=='object')return '';
+    const external=getSettings().externalBlocks!==false,extra=message.extra;
+    const old=phoneTextCache.get(message),mes=message.mes,ext=external?extra?.extblocks:undefined,display=external?extra?.display_text:undefined;
+    if(old&&old.mes===mes&&old.ext===ext&&old.display===display&&old.external===external)return old.text;
+    const text=readPhoneMessage(message,external,stripThink);
+    phoneTextCache.set(message,{mes,ext,display,external,text});return text;
 }
 
 export function getRoleplaySmsOptions() {
@@ -770,7 +783,11 @@ function chatSignature() {
     return `${chat.length}|${swipe}|${tail}|${_metaVersion}`;
 }
 
-let _scanCache = null, _scanSig = null;
+let _scanCache = null, _scanSig = null, _scanOwner=null, _scanChatRef=null;
+const lastPhoneScans=new WeakMap();let cachedPhoneView=0;
+// Launcher/lock badges may use the last valid scan while idle refresh is queued.
+// Real app operations still use the authoritative synchronous reader.
+export function withCachedPhoneScan(fn){cachedPhoneView++;try{return fn();}finally{cachedPhoneView--;}}
 let _hiddenCache = null, _hiddenSig = null;
 
 // Принудительный сброс (правки сообщений, смена чата)
@@ -1209,13 +1226,29 @@ export function getRpDateTime() {
 // Возвращает { contacts: Map(key → {name, number, source}), threads: Map(key → {name, messages[]}) }
 // messages: {dir:'in'|'out', text, idx, time}
 export function scanChat() {
-    const sig = chatSignature();
-    if (_scanSig === sig && _scanCache) return _scanCache;
-    const res = scanChatUncached();
-    _scanSig = sig; _scanCache = res;
+    const owner=getMeta(),chat=SillyTavern.getContext()?.chat;
+    if(cachedPhoneView)return lastPhoneScans.get(owner)||{contacts:new Map(),threads:new Map()};
+    const sig=chatSignature();
+    if(_scanOwner===owner&&_scanChatRef===chat&&_scanSig===sig&&_scanCache)return _scanCache;
+    const oldSettings=activeScanSettings,oldMeta=activeScanMeta,oldIdentities=activeScanIdentities;
+    activeScanSettings=getSettings();activeScanMeta=owner;activeScanIdentities=new Map();
+    let res;
+    try{res=scanChatUncached();}finally{activeScanSettings=oldSettings;activeScanMeta=oldMeta;activeScanIdentities=oldIdentities;}
+    _scanSig=chatSignature();_scanCache=res;_scanOwner=owner;_scanChatRef=chat;lastPhoneScans.set(owner,res);
     return res;
 }
 
+const narrativeSmsCache=new WeakMap(),rpContactsCache=new WeakMap();
+function cachedNarrativeSms(msg,options){
+ const {text,...rest}=options,key=JSON.stringify([msg.is_user,msg.is_system,msg.name,msg.extra?.model,rest]);
+ const old=narrativeSmsCache.get(msg);if(old&&old.text===text&&old.key===key)return old.value;
+ const value=extractNarrativeSms(msg,options);narrativeSmsCache.set(msg,{key,text,value});return value;
+}
+function cachedRpContacts(msg,text,options){
+ const key=JSON.stringify([msg.is_user,msg.is_system,msg.name,msg.extra?.model,options]);
+ const old=rpContactsCache.get(msg);if(old&&old.text===text&&old.key===key)return old.value;
+ const value=discoverRpContacts({...msg,mes:text},options);rpContactsCache.set(msg,{key,text,value});return value;
+}
 function scanChatUncached() {
     const contacts = new Map();
     const threads = new Map();
@@ -1262,6 +1295,7 @@ function scanChatUncached() {
     // scan; this does NOT create contacts or expose third-party conversations.
     const taggedNames=new Set();
     const narrativeTextByIndex=chat.map(post=>getPhoneMessageText(post));
+    const scanContext=SillyTavern.getContext(),markerProfile=getRpMarkerSettings();
     for(let n=0;n<chat.length;n++) {
         const post=chat[n];
         if(!post || post.is_system) continue;
@@ -1413,7 +1447,7 @@ function scanChatUncached() {
                 if(dir==='in'&&wasSmsBlockedAt(key,i))continue;
                 const eventId=i+':'+(10000000+row.offset);
                 const hidden=!!getMeta().rpSmsHidden[eventId];
-                const markedDate=row.date||(!time&&getSettings().storyClockMode!=='ai'?readLocalStoryClock([msg],getRpMarkerSettings(),isPhoneOnlyClockMessage):null);
+                const markedDate=row.date||(!time&&getSettings().storyClockMode!=='ai'?readLocalStoryClock([msg],markerProfile,isPhoneOnlyClockMessage):null);
                 let markedTime=time&&!row.date?new Date(time.getTime()):null;
                 if(!markedTime&&Number.isInteger(markedDate?.year)&&markedDate.month&&markedDate.day){
                     markedTime=new Date(0);markedTime.setFullYear(markedDate.year,markedDate.month-1,markedDate.day);
@@ -1434,8 +1468,8 @@ function scanChatUncached() {
         // Explicit tags in this post take priority over equivalent prose.
         if (!isAppJournal(msg) && !isPhoneOnlyClockMessage(msg)
             && !(!msg.is_user && wasPhoneQuietAt(i))) {
-            const ctx = SillyTavern.getContext();
-            const parsed = extractNarrativeSms(msg, {
+            const ctx = scanContext;
+            const parsed = cachedNarrativeSms(msg, {
                 text: narrativeTextByIndex[i],
                 userNames: [ctx?.name1, '{{user}}'].filter(Boolean),
                 otherNames: [ctx?.name2, ...getMeta().contacts.map(c=>c?.name),
@@ -1470,8 +1504,8 @@ function scanChatUncached() {
         // injection. Both player and narrator posts can establish an exchange.
         // Phone-only messages/journals are excluded from the RP evidence path.
         if (!isAppJournal(msg) && !isPhoneOnlyClockMessage(msg)) {
-            const context = SillyTavern.getContext();
-            const evidence = discoverRpContacts({ ...msg, mes: narrativeTextByIndex[i] }, {
+            const context = scanContext;
+            const evidence = cachedRpContacts(msg,narrativeTextByIndex[i], {
                 userName: context?.name1 || '',
                 mainCharacterName: context?.name2 || '',
                 narratorMode: getMeta().narratorMode === true,
@@ -1525,7 +1559,7 @@ function scanChatUncached() {
     // later in the chat than a shortened variant. Reconcile identity once,
     // then re-key BOTH the contact list and SMS history without losing events.
     // This is the same canonical identity mechanism used by calls and avatars.
-    if (repairContactMetadata(meta)) saveMeta();
+    if (repairContactMetadata(meta)){activeScanIdentities?.clear();saveMeta();}
     const unifiedContacts = new Map();
     for (const [oldKey, entry] of contacts) {
         const k = oldKey.startsWith('group:') ? oldKey : resolveIdentity(meta,oldKey);
@@ -1551,9 +1585,11 @@ function scanChatUncached() {
         // bubble. Do not collapse brief, legitimately repeated replies in
         // different RP turns ("ок", "да", etc.).
         const unique=[];
+        let firstNearby=0;
         for (const entry of thread.messages) {
+            while(firstNearby<unique.length&&entry.idx-unique[firstNearby].idx>2)firstNearby++;
             const normalized=normalizeSocialText(entry.text);
-            const doubled=unique.some(previous => {
+            const doubled=unique.slice(firstNearby).some(previous => {
                 if(previous.dir!==entry.dir) return false;
                 if(previous.rpMarked||entry.rpMarked)return previous.eventId===entry.eventId;
                 if(!previous.rpInferred && !entry.rpInferred && previous.eventId !== entry.eventId) return false;

@@ -1,7 +1,8 @@
 import { isPhoneAppInstalled } from './state.js';
 import { getCalendarEntries, rpToday } from './plans.js';
 import { calendarWidgetHtml } from './calendar-widget.js';
-import { getThreadList } from './state.js';
+import { getThreadList, withCachedPhoneScan } from './state.js';
+import {swipeAccepted,swipeAxis,motionDuration} from './phone-gestures.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { compressImage } from './social.js';
 import { getNotes } from './notes.js';
@@ -15,10 +16,11 @@ const I=n=>'<i class="fa-solid '+n+'" aria-hidden="true"></i>';
 const canonical=app=>['socialhub','storyevent'].includes(app)?'events':app;
 const known=new Set(['appstore','list','tw','ig','events','of','bank','shop','chans','casino','browser','maps','discord','twitch','notes','tinder','appearance','settings','phone','contacts','calendar']);
 let state={page:0,editing:false,folder:'',suppress:0};
-let gesture=null;
+let gesture=null,pageMotion=null;
 const mounts=new WeakMap();
-export function homeInteractionBusy(){return !!gesture?.armed||!!document.querySelector('.gp-home-os .gp-home-sheet-shade')||document.activeElement?.matches('.gp-home-os [data-folder-name]');}
-export function cancelHomeGesture(){if(gesture){clearTimeout(gesture.timer);clearTimeout(gesture.edgeTimer);gesture.ghost?.remove();gesture.source?.classList.remove('gp-home-drag-source');}document.querySelectorAll('.gp-home-drop-merge,.gp-home-drop-before').forEach(e=>e.classList.remove('gp-home-drop-merge','gp-home-drop-before'));gesture=null;}
+export function homeInteractionBusy(){return !!gesture||!!pageMotion||!!document.querySelector('.gp-home-os .gp-home-sheet-shade')||document.activeElement?.matches('.gp-home-os [data-folder-name]');}
+function clearPageMotion(){if(!pageMotion)return;clearTimeout(pageMotion.timer);pageMotion.grid.style.transition='';pageMotion.grid.style.transform='';pageMotion.preview?.remove();pageMotion=null;}
+export function cancelHomeGesture(){clearPageMotion();if(gesture){clearTimeout(gesture.timer);clearTimeout(gesture.edgeTimer);gesture.ghost?.remove();gesture.source?.classList.remove('gp-home-drag-source');}document.querySelectorAll('.gp-home-drop-merge,.gp-home-drop-before').forEach(e=>e.classList.remove('gp-home-drop-merge','gp-home-drop-before'));gesture=null;}
 export function disposePhoneHome(screen){if(screen){screen.querySelectorAll('.gp-home-sheet-shade').forEach(closeSheet);mounts.get(screen)?.abort();mounts.delete(screen);}cancelHomeGesture();state.editing=false;state.folder='';}
 function save(){saveAppearance();}
 function layout(templates){
@@ -269,14 +271,16 @@ export function enhancePhoneHome(screen,api){
     const templates=new Map();existing.querySelectorAll('.gp-app[data-app]').forEach(e=>templates.set(canonical(e.dataset.app),e.cloneNode(true)));
     const h=layout(templates);existing.className='gp-home gp-home-os';
     const home=existing;
+    let pageModels=[];
     function resizeGrid(){home.style.setProperty('--gp-home-cell',Math.max(40,(home.clientWidth-34)/4)+'px');}
     if(globalThis.ResizeObserver){const observer=new ResizeObserver(resizeGrid);observer.observe(home);signal.addEventListener('abort',()=>observer.disconnect(),{once:true});}
+    function gridMarkup(page){return withCachedPhoneScan(()=>page.items.map(e=>gridItem(e,templates)).join(''));}
     function repaint(){
-        const all=pages(h,templates);
+        const all=pageModels=pages(h,templates);
         if(state.jumpWidget){const index=all.findIndex(page=>page.widgets.some(w=>w.id===state.jumpWidget));if(index>=0)state.page=index;state.jumpWidget='';}
         state.page=Math.max(0,Math.min(state.page,all.length-1));const page=all[state.page],openFolder=h.entries.find(e=>e.id===state.folder&&e.type==='folder');
         home.classList.toggle('gp-home-editing',state.editing);home.classList.toggle('gp-home-with-widgets',page.widgets.length>0);
-        home.innerHTML='<div class="gp-home-tools">'+homeTools()+'</div><div class="gp-home-heading">'+clock+date+'</div><div class="gp-home-stage"><div class="gp-home-grid gp-home-mixed-grid">'+page.items.map(e=>gridItem(e,templates)).join('')+
+        home.innerHTML='<div class="gp-home-tools">'+homeTools()+'</div><div class="gp-home-heading">'+clock+date+'</div><div class="gp-home-stage"><div class="gp-home-grid gp-home-mixed-grid">'+gridMarkup(page)+
             (state.editing?page.cells.map((used,cell)=>used?'':'<div class="gp-home-empty-slot" data-home-blank="'+cell+'" data-home-row="'+Math.floor(cell/4)+'" data-home-col="'+(cell%4)+'" style="grid-column:'+(cell%4+1)+';grid-row:'+(Math.floor(cell/4)+1)+'"></div>').join(''):'')+
             '</div></div><nav class="gp-home-pages" aria-label="'+L('Страницы','Pages')+'">'+all.map((_,i)=>'<button data-home-page="'+i+'" class="'+(i===state.page?'gp-active':'')+'" aria-label="'+L('Страница ','Page ')+(i+1)+'"></button>').join('')+'</nav><div class="gp-home-dock">'+h.dock.map((app,i)=>'<div class="gp-dock-slot" data-home-dock="'+i+'">'+(app?tile(app,templates,true):'<button class="gp-dock-empty" data-pick-dock="'+i+'" aria-label="'+L('Выбрать приложение','Choose an app')+'">'+I('fa-plus')+'</button>')+'</div>').join('')+'</div>'+
             (openFolder?'<div class="gp-home-folder-shade"><div class="gp-folder-heading"><input data-folder-name maxlength="35" aria-label="'+L('Название папки','Folder name')+'" value="'+esc(openFolder.name)+'"><button data-home-action="closefolder">'+I('fa-xmark')+'</button></div><div class="gp-folder-grid">'+openFolder.apps.map(a=>tile(a,templates)).join('')+'</div>'+(state.editing?'<div class="gp-folder-extract" data-home-extract>'+I('fa-arrow-up-right-from-square')+' '+L('Перетащи сюда, чтобы вынести на главный экран','Drop here to move to the Home screen')+'</div>':'')+'</div>':'');
@@ -292,7 +296,7 @@ export function enhancePhoneHome(screen,api){
         home.querySelector('[data-folder-name]')?.addEventListener('input',e=>{if(folder){folder.name=e.target.value.trim()||L('Папка','Folder');save();}});
         home.querySelector('[data-folder-name]')?.addEventListener('keydown',e=>{if(e.key==='Enter')e.target.blur();});
         home.querySelector('.gp-home-folder-shade')?.addEventListener('click',e=>{if(e.target===e.currentTarget&&!gesture&&Date.now()>=state.suppress){state.folder='';repaint();}});
-        home.querySelectorAll('[data-home-page]').forEach(b=>b.onclick=()=>{state.page=Number(b.dataset.homePage);repaint();});
+        home.querySelectorAll('[data-home-page]').forEach(b=>b.onclick=()=>{if(pageMotion)return;const next=Number(b.dataset.homePage);if(next===state.page)return;const delta=next>state.page?-1:1;showPageDrag(delta*1,next);finishPageDrag(next,true);});
         home.querySelectorAll('[data-remove-widget]').forEach(b=>b.onclick=()=>{h.widgets=h.widgets.filter(w=>w.id!==b.dataset.removeWidget);save();repaint();});
         home.querySelectorAll('[data-edit-widget]').forEach(b=>b.onclick=()=>widgetEditor(home,h,h.widgets.find(w=>w.id===b.dataset.editWidget),repaint,api));
         home.querySelectorAll('[data-home-item]').forEach(el=>{
@@ -305,7 +309,7 @@ export function enhancePhoneHome(screen,api){
             };
             el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click();}};
         });
-        home.querySelectorAll('[data-widget-route]').forEach(el=>el.onclick=e=>{if(!state.editing&&!e.target.closest('button'))api.open(el.dataset.widgetRoute);});
+        home.querySelectorAll('[data-widget-route]').forEach(el=>el.onclick=e=>{if(!state.editing&&!gesture&&!pageMotion&&Date.now()>=state.suppress&&!e.target.closest('button'))api.open(el.dataset.widgetRoute);});
         home.querySelectorAll('[data-widget]').forEach(el=>el.oncontextmenu=e=>e.preventDefault());
         home.querySelectorAll('[data-pick-dock]').forEach(b=>b.onclick=()=>pickDock(Number(b.dataset.pickDock)));
     }
@@ -340,19 +344,49 @@ export function enhancePhoneHome(screen,api){
         }
         gesture.ghost.style.left=(e.clientX-36)+'px';gesture.ghost.style.top=(e.clientY-40)+'px';
     }
+    function showPageDrag(dx,target){
+        const stage=home.querySelector('.gp-home-stage'),grid=stage?.querySelector('.gp-home-grid:not(.gp-page-preview)');
+        if(!grid||!stage)return;
+        const width=Math.max(1,stage.clientWidth),direction=dx<0?-1:1;
+        const next=target??state.page-direction,valid=next>=0&&next<pageModels.length;
+        if(pageMotion&&(pageMotion.next!==next||pageMotion.grid!==grid))clearPageMotion();
+        if(!pageMotion){
+            let preview=null;
+            if(valid){preview=document.createElement('div');preview.className='gp-home-grid gp-home-mixed-grid gp-page-preview';preview.inert=true;preview.setAttribute('aria-hidden','true');preview.innerHTML=gridMarkup(pageModels[next]);preview.style.top=stage.scrollTop+'px';stage.append(preview);}
+            pageMotion={grid,preview,next,valid,width,direction,dx:0};
+        }
+        const m=pageMotion;m.dx=valid?Math.max(-width,Math.min(width,dx)):dx*.23;
+        grid.style.transform='translate3d('+m.dx+'px,0,0)';
+        if(m.preview)m.preview.style.transform='translate3d('+(m.dx-direction*width)+'px,0,0)';
+    }
+    function finishPageDrag(next,commit){
+        const m=pageMotion;if(!m)return;
+        const duration=motionDuration(),end=commit&&m.valid?m.direction*m.width:0;
+        m.grid.style.transition='transform '+duration+'ms cubic-bezier(.2,.8,.2,1)';
+        if(m.preview)m.preview.style.transition=m.grid.style.transition;
+        m.grid.style.transform='translate3d('+end+'px,0,0)';
+        if(m.preview)m.preview.style.transform='translate3d('+(end-m.direction*m.width)+'px,0,0)';
+        m.timer=setTimeout(()=>{if(pageMotion!==m)return;clearPageMotion();if(!home.isConnected)return;if(commit&&m.valid){state.page=next;repaint();}state.suppress=Date.now()+100;},duration);
+    }
     screen.addEventListener('contextmenu',e=>{if(e.target.closest('.gp-home-os'))e.preventDefault();},{signal});
     screen.addEventListener('pointerdown',e=>{
-        if(e.button>0||!e.isPrimary||e.target.closest('button,input,textarea,select,.gp-home-sheet-shade'))return;
+        if(pageMotion||e.button>0||!e.isPrimary||e.target.closest('button,input,textarea,select,.gp-home-sheet-shade'))return;
         const el=e.target.closest('[data-home-item]');
         const widget=e.target.closest('[data-widget]');
         if(!el&&!widget&&!e.target.closest('.gp-home-stage'))return;
-        cancelHomeGesture();gesture={pointerId:e.pointerId,key:el?.dataset.homeItem||widget?.dataset.widget||'',source:el||widget,x:e.clientX,y:e.clientY,armed:false,moved:false,fromFolder:!!el?.closest('.gp-home-folder-shade')};
+        cancelHomeGesture();gesture={pointerId:e.pointerId,key:el?.dataset.homeItem||widget?.dataset.widget||'',source:el||widget,x:e.clientX,y:e.clientY,armed:false,moved:false,at:performance.now(),axis:'',canSwipe:!!e.target.closest('.gp-home-stage')&&!state.folder&&!state.editing,fromFolder:!!el?.closest('.gp-home-folder-shade')};
         if(el||widget)gesture.timer=setTimeout(arm,state.editing?0:480);
     },{signal});
     screen.addEventListener('pointermove',e=>{
         if(!gesture||gesture.pointerId!==e.pointerId)return;
         const distance=Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y);
-        if(!gesture.armed){if(distance>9){clearTimeout(gesture.timer);gesture.moved=true;}return;}
+        if(!gesture.armed){
+            const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+            if(distance>8){clearTimeout(gesture.timer);gesture.moved=true;}
+            if(!gesture.axis){gesture.axis=swipeAxis(dx,dy);if(gesture.axis==='x'&&gesture.canSwipe){try{screen.setPointerCapture(gesture.pointerId);}catch{}}}
+            if(gesture.axis==='x'&&gesture.canSwipe){e.preventDefault();showPageDrag(dx);}
+            return;
+        }
         if(!gesture.source)return;
         e.preventDefault();if(distance<4&&!gesture.moved)return;gesture.moved=true;ghost(e);
         document.querySelectorAll('.gp-home-drop-merge,.gp-home-drop-before').forEach(n=>n.classList.remove('gp-home-drop-merge','gp-home-drop-before'));
@@ -378,14 +412,17 @@ export function enhancePhoneHome(screen,api){
                 syncGridOrder(h);h.positions[g.key]={page:state.page,row:drop.row,col:drop.col};save();
             }
             state.suppress=Date.now()+180;
-        }else if(!g.armed&&g.moved&&Math.abs(e.clientX-g.x)>45&&Math.abs(e.clientY-g.y)<65){
-            state.page+=e.clientX<g.x?1:-1;state.suppress=Date.now()+180;
+        }else if(!g.armed&&g.axis==='x'&&g.canSwipe){
+            const dx=e.clientX-g.x,dy=e.clientY-g.y,next=state.page+(dx<0?1:-1);
+            const commit=!!pageMotion?.valid&&next===pageMotion.next&&swipeAccepted(dx,dy,performance.now()-g.at,pageMotion.width);
+            state.suppress=Date.now()+350;gesture=null;
+            finishPageDrag(next,commit);return;
         }
-        const rerender=g.armed||g.moved;if(rerender)state.suppress=Date.now()+180;cancelHomeGesture();
+        const rerender=g.armed;if(g.armed||g.moved)state.suppress=Date.now()+180;cancelHomeGesture();
         if(rerender){repaint();api.refreshAfterGesture?.();}
     },{signal});
-    screen.addEventListener('pointercancel',()=>{cancelHomeGesture();repaint();},{signal});
-    screen.addEventListener('lostpointercapture',()=>{if(gesture){cancelHomeGesture();repaint();}},{signal});
+    screen.addEventListener('pointercancel',()=>{const armed=gesture?.armed;cancelHomeGesture();if(armed)repaint();},{signal});
+    screen.addEventListener('lostpointercapture',()=>{if(gesture){const armed=gesture.armed;cancelHomeGesture();if(armed)repaint();}},{signal});
     repaint();
 }
 

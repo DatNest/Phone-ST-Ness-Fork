@@ -85,6 +85,8 @@ import {
 import { casinoStats, spinSlots, spinRoulette, canBet } from './casino.js';
 import { renderPhoneBrowser, renderPhoneMaps } from './web-ui.js';
 import { enhancePhoneHome, homeInteractionBusy, disposePhoneHome } from './home-layout.js';
+import { bindLockSwipe } from './phone-gestures.js';
+import { withCachedPhoneScan } from './state.js';
 import { PHONE_APPS } from './phone-apps.js';
 import { appearanceSettings, saveAppearance, perChatAppearanceEnabled, setPerChatAppearance, exportAppearance, importAppearance, iconFromFile, applyHomeIconImages } from './appearance-profiles.js';
 import { renderPhoneBook, callBadge, stopPhoneCallTimer, startPhoneCall } from './calls.js';
@@ -766,23 +768,37 @@ export async function syncPhoneStoryClock(options={}){
     }
     return result;
 }
+let phoneOpenEpoch=0;
+function queuePhoneOpenSync(){
+    const epoch=++phoneOpenEpoch,owner=getMeta();
+    const valid=()=>epoch===phoneOpenEpoch&&isPhoneOpen()&&getMeta()===owner;
+    const busy=()=>homeInteractionBusy()||!!document.querySelector('#gp-lock[data-gp-gesturing]');
+    const jobs=[
+        ()=>{if(syncMarkedRoleplaySms({force:true}))saveChatConditional().catch(e=>console.warn('[GlassPhone] marked SMS save:',e));scanChat();},
+        ()=>harvestSocialTags(),()=>harvestChannelTags(),
+        ()=>{notifyDeliveries();notifyBankReminders();},
+        ()=>{updateFabBadge();if(['lock','home','list','thread'].includes(currentScreen))render();},
+        ()=>{void syncPhoneStoryClock();}
+    ];
+    function next(){
+        if(!valid()||!jobs.length)return;
+        if(busy()){setTimeout(next,100);return;}
+        const run=()=>{if(!valid())return;if(busy()){setTimeout(next,100);return;}
+            try{jobs.shift()();}catch(e){console.warn('[GlassPhone] open sync:',e);}
+            if(jobs.length)setTimeout(next,32);
+        };
+        if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:800});else setTimeout(run,32);
+    }
+    // Give the browser a paint and the user a chance to unlock before parsing.
+    requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(next,220)));
+}
 export function openPhone(threadKey = null) {
     syncPhoneViewOwner();
-    invalidateChatCache();
-    if(syncMarkedRoleplaySms({force:true}))saveChatConditional().catch(e=>console.warn('[GlassPhone] marked SMS save:',e));
-    scanChat(); // Re-read RP prose messages on EVERY open, including lock screen.
-    // Read explicit and prose RP social evidence into existing app feeds.
-    // This does not inject RP instructions, invent posts or duplicate messages.
-    try { harvestSocialTags(); harvestChannelTags(); } catch(error) {
-        console.warn('[GlassPhone] RP social sync on open:', error);
-    }
     createPhone();
     applySkin();
     const ov = document.getElementById('gp-overlay');
     ov.classList.add('gp-open');
-    // Стадии заказов двигает время ролевой: пока телефон был закрыт, курьер мог
-    // выехать. Догоняем при открытии, иначе заказ висел бы «в сборке».
-    notifyDeliveries();
+    // Delivery and history refresh run after the first visible frame.
     if (String(threadKey || '').startsWith('call:')) {
         currentScreen = 'phone';
     } else if (threadKey) {
@@ -799,8 +815,7 @@ export function openPhone(threadKey = null) {
     tickClock();
     if (clockTimer) clearInterval(clockTimer);
     clockTimer = setInterval(tickClock, 20000);
-    // Only an explicit phone open can start automatic clock sync.
-    void syncPhoneStoryClock();
+    queuePhoneOpenSync();
 
     // Страховка от «белой полосы»: если корпус телефона схлопнулся
     // (старый Safari без inset/dvh, контейнер-квирки ST 1.18) —
@@ -825,6 +840,7 @@ export function openPhone(threadKey = null) {
 }
 
 export function closePhone() {
+    phoneOpenEpoch++;
     const reactionScreen=document.getElementById('gp-screen');if(reactionScreen)disposeSmsReactions(reactionScreen);
     cancelStoryClockSync();
     if (currentScreen !== 'lock') lastUnlockedScreen = currentScreen;
@@ -892,6 +908,7 @@ export function render() {
     if(modal&&modal.ownerRoot===getMeta()&&modal.dataset.phoneView===(currentScreen==='thread'?'thread:'+currentThreadKey:currentScreen))return;
     if(modal)closePhoneSheet(modal);
     if (currentScreen === 'home' && homeInteractionBusy()) return;
+    if(currentScreen==='lock'&&screen.querySelector('#gp-lock[data-gp-gesturing]'))return;
     if (currentScreen !== 'home') disposePhoneHome(screen);
     if(currentScreen!=='thread'){clearThreadAppearance();disposeSmsReactions(screen);}
     if(currentScreen!=='lock')clearLockAppearance();
@@ -912,7 +929,7 @@ export function render() {
         if (!installed && id === 'phone') { for (const call of getCalls().history) if (['ringing','active','connecting'].includes(call.status)) endPhoneCall(call.id); stopPhoneCallTimer(); }
         cancelPhoneImageGenerations(); clearPhoneNotifications(); resetIncomingCounters(); updatePhoneInjection(); updateFabBadge();
     }});
-    else if (currentScreen === 'lock') renderLock(screen);
+    else if (currentScreen === 'lock') withCachedPhoneScan(()=>renderLock(screen));
     else if (currentScreen === 'thread' && currentThreadKey) renderThread(screen);
     else if (currentScreen === 'add') renderAdd(screen);
     else if (currentScreen === 'list') renderList(screen);
@@ -960,7 +977,7 @@ export function render() {
     else if (currentScreen === 'calendar') renderPlans(screen);
     else if (currentScreen === 'settings') renderPhoneSettings(screen,{render,updateInjection:updatePhoneInjection,home:()=>goto('home'),appstore:()=>goto('appstore'),appearance:()=>goto('appearance'),lock:()=>editLockAppearance(screen,{render,toast}),chats:()=>editThreadAppearance(screen,null,{render,toast},{scope:'all'})});
     else if (currentScreen === 'appearance') renderAppearance(screen);
-    else renderHome(screen);
+    else withCachedPhoneScan(()=>renderHome(screen));
     // Возвращаем набранный текст: перерисовка (генерация картинки, публикация,
     // новое сообщение) больше не стирает то, что юзер печатает
     restoreDrafts(screen);
@@ -1455,19 +1472,8 @@ function renderLock(screen) {
     }));
     screen.querySelector('.gp-lock-hint')?.addEventListener('click', unlock);
 
-    // Смахивание вверх — пальцем и мышью
-    const lock = screen.querySelector('#gp-lock');
-    let startY = null;
-    const onDown = (y) => { startY = y; };
-    const onUp = (y) => {
-        if (startY !== null && startY - y > 55) unlock();
-        startY = null;
-    };
-    lock?.addEventListener('touchstart', (e) => onDown(e.touches[0].clientY), { passive: true });
-    lock?.addEventListener('touchend', (e) => onUp(e.changedTouches[0]?.clientY ?? 0), { passive: true });
-    lock?.addEventListener('mousedown', (e) => onDown(e.clientY));
-    lock?.addEventListener('mouseup', (e) => onUp(e.clientY));
-    lock?.addEventListener('wheel', (e) => { if (e.deltaY > 0) unlock(); }, { passive: true });
+    const lock=screen.querySelector('#gp-lock');
+    if(lock)bindLockSwipe(lock,()=>{if(isPhoneOpen()&&currentScreen==='lock')unlock();});
 }
 
 // ── Домашний экран ──

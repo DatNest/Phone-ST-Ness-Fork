@@ -86,7 +86,10 @@ export function recentSmsPosts(chat,excluded=()=>false){
 
 /** Merge source mirrors and explicit phone tags one-to-one after contact identity reconciliation. */
 export function mergeMarkedSmsEntries(entries,normalize){
- const marked=entries.filter(e=>e.rpMarked),other=entries.filter(e=>!e.rpMarked),used=new Set();
+ const marked=entries.filter(e=>e.rpMarked);if(!marked.length)return entries;
+ const other=entries.filter(e=>!e.rpMarked),used=new Set(),byPost=new Map(),markedByPost=new Map();
+ const group=(map,e)=>{if(!map.has(e.idx))map.set(e.idx,[]);map.get(e.idx).push(e);};
+ for(const row of other)group(byPost,row);for(const row of marked)group(markedByPost,row);
  const value=v=>normalize(v)||String(v||'').trim();
  const same=(a,b)=>{
    if(a.idx!==b.idx||a.dir!==b.dir||!!a.voice!==!!b.voice||b.shot)return false;
@@ -97,13 +100,14 @@ export function mergeMarkedSmsEntries(entries,normalize){
    return !!at&&at===bt;
  };
  const merged=marked.map(m=>{
-   const match=other.find(x=>!used.has(x)&&!x.rpInferred&&same(m,x))||other.find(x=>!used.has(x)&&same(m,x));
+   const candidates=byPost.get(m.idx)||[];
+   const match=candidates.find(x=>!used.has(x)&&!x.rpInferred&&same(m,x))||candidates.find(x=>!used.has(x)&&same(m,x));
    if(!match)return m;
    used.add(match);
    return {...match,...m,photoDesc:m.photoDesc||match.photoDesc,img:m.img||match.img,
      reactions:m.reactions?.length?m.reactions:match.reactions,botReactions:match.botReactions};
  });
  // A prose heuristic and a tel tag may both mirror the same marked message.
- for(const x of other)if(x.rpInferred&&marked.some(m=>same(m,x)))used.add(x);
+ for(const x of other)if(x.rpInferred&&(markedByPost.get(x.idx)||[]).some(m=>same(m,x)))used.add(x);
  return [...other.filter(x=>!used.has(x)),...merged.filter(x=>!x.rpMarkerHidden)];
 }

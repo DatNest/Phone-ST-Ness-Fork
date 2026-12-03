@@ -5951,3 +5951,11 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-marker-scope-heading,#gp-phone .gp-marker-scope-switch{display:flex;align-items:center;gap:9px;font-size:13px;line-height:1.4}
 #gp-phone .gp-marker-scope-switch input{width:17px;height:17px;flex:none;margin:0;accent-color:var(--gp-accent-a)}
 #gp-phone .gp-marker-scope small{font-size:11px;line-height:1.5;color:var(--gp-text-dim)}
+
+/* Native-feeling gesture surfaces, transform-only motion. */
+#gp-phone .gp-lock{touch-action:none;transform-origin:center top;will-change:transform,opacity}
+#gp-phone .gp-home-stage{position:relative;overflow-x:hidden;touch-action:pan-y}
+#gp-phone .gp-home-stage>.gp-home-grid{will-change:transform}
+#gp-phone .gp-home-stage>.gp-page-preview{position:absolute!important;left:0;right:0;width:100%;margin:0;pointer-events:none;z-index:2}
+#gp-phone .gp-home-os:not(.gp-home-editing) .gp-home-stage .gp-app,#gp-phone .gp-home-os:not(.gp-home-editing) .gp-home-stage .gp-home-widget{touch-action:pan-y}
+@media(prefers-reduced-motion:reduce){#gp-phone .gp-lock,#gp-phone .gp-home-stage>.gp-home-grid{transition-duration:0ms!important;animation-duration:0ms!important}}
