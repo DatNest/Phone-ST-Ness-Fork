@@ -31,3 +31,9 @@ test('membership uses canonical identity and latest join',()=>{
 test('reinvited member remembers their earlier membership, not messages during absence',()=>{
  const t={members:['Aang'],groupEvents:[{idx:2,left:['Aang']},{idx:5,joined:['Aang']}],messages:[{idx:1},{idx:3},{idx:6}]};assert.deepEqual(groupMessagesFor(t,'Aang',identity).map(m=>m.idx),[1,6]);
 });
+
+test('archived public activity is compact, never stores image bytes and excludes private posts',()=>{
+ const s={};const posts=Array.from({length:100},(_,i)=>({id:String(i),author:'Aang',ak:'cast:aang',time:i,caption:'Caption',image:'data:image/png;base64,'+'X'.repeat(5000),comments:Array.from({length:30},(_,j)=>({author:'Aang',text:'C'.repeat(600),time:j}))}));
+ posts.push({id:'secret',private:true,text:'SECRET_ARCHIVE'});archivePublicPosts(s,'ig',posts);
+ const data=JSON.stringify(s.phoneActivityArchive);assert.ok(data.length<91000);assert.ok(!data.includes('base64'));assert.ok(!data.includes('SECRET_ARCHIVE'));assert.ok(s.phoneActivityArchive.length<=40);
+});

@@ -8,7 +8,7 @@ function postBody(p){return {text:clean(p.text||p.caption,650),...((p.imgDesc||p
 const isPublic=p=>p&&p.private!==true&&p.locked!==true&&!['private','closed','subscribers','paid'].includes(p.visibility);
 function snapshotPost(p){
  return {id:String(p.id),author:author(p),ak:p.ak,handle:clean(p.handle,80),...postBody(p),imgDesc:clean(p.imgDesc,450),time:timestamp(p),
-  comments:arr(p.comments||p.replies).slice(-40).map(x=>({id:x.id,author:author(x),ak:x.ak,handle:clean(x.handle,80),text:clean(x.text,450),time:timestamp(x),replyTo:typeof x.replyTo==='object'?{id:x.replyTo?.id,author:clean(x.replyTo?.author,100)}:clean(x.replyTo,100)})),reacts:arr(p.reacts).slice(-20).map(x=>({author:author(x),icon:clean(x.icon,25)})),archived:true};
+  comments:arr(p.comments||p.replies).slice(-20).map(x=>({id:x.id,author:author(x),ak:x.ak,handle:clean(x.handle,80),text:clean(x.text,450),time:timestamp(x),replyTo:typeof x.replyTo==='object'?{id:x.replyTo?.id,author:clean(x.replyTo?.author,100)}:clean(x.replyTo,100)})),reacts:arr(p.reacts).slice(-20).map(x=>({author:author(x),icon:clean(x.icon,25)})),archived:true};
 }
 // Preserve real published items removed by feed rotation, not by explicitly
 // deleting or rewriting a post. No images, private messages or paid page data.
@@ -17,7 +17,8 @@ export function archivePublicPosts(s,kind,posts){
  const prev=arr(s.phoneActivityArchive),index=new Map(prev.map(p=>[p.kind+':'+p.id,p]));
  for(const p of arr(posts)){if(!p?.id||!isPublic(p))continue;index.set(kind+':'+p.id,{...snapshotPost(p),kind});}
  const sorted=[...index.values()].sort((a,b)=>timestamp(b)-timestamp(a));
- s.phoneActivityArchive=['tw','ig'].flatMap(k=>sorted.filter(x=>x.kind===k).slice(0,80));
+ // Bound persisted metadata independently of the model's prompt budget.
+ s.phoneActivityArchive=['tw','ig'].flatMap(k=>takeBudget(sorted.filter(x=>x.kind===k),90000,40));
 }
 function actorMatch(item,actor,identity){
  if(!item||item.ak==='user'||item.user===true)return false;

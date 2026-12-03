@@ -4,7 +4,7 @@ import {phoneActivityContext} from './phone-activity-context.js';
 import { setExtensionPrompt, extension_prompt_types, extension_prompt_roles } from '../../../../script.js';
 import { getSettings, getMeta, scanChat, getBlockedSmsKeys, keyOf, EXT_NAME, getRoleplaySmsOptions, contactIdentityPrompt } from './state.js';
 import { hasMixedRoleplaySms, roleplaySmsDirective } from './roleplay-sms.js';
-import { getSocialActivitySummary, ofSubscriberContext } from './social.js';
+import { ofSubscriberContext } from './social.js';
 import { getBankSummaryLine, bankInjectRule, phoneCurrencyPrompt } from './bank.js';
 import { notesInjectBlock } from './notes.js';
 import { channelInjectLine, anonInjectLine } from './channels.js';

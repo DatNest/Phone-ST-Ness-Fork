@@ -140,7 +140,7 @@ export async function generateStoryReactions(story) {
     // чата кладётся описание, а не сам файл
     const separatePhoto = await prepareSeparatePhoto(story);
     const wantDesc = !separatePhoto && !!story.image && !story.imgDesc;
-    const prompt = `${await taskHeader(`react to the Instagram story ${getUserName()} just posted.`)}
+    const prompt = `${await taskHeader(`react to the Instagram story ${getUserName()} just posted.`,{contactNames:names})}
 Story: ${story.imgDesc || 'photo'}${story.caption ? ` — text on it: «${story.caption}»` : ''}${story.image && !separatePhoto ? ' (the ACTUAL image is attached — LOOK at it and react to what you actually SEE, details included)' : ''}
 Contacts who could have seen it: ${names.join(', ') || 'random followers'}.
 Return:
@@ -184,7 +184,7 @@ export async function generateContactStories() {
     const m = getMeta();
     const names = [...new Set((m.contacts || []).map(c => c.name))].slice(0, 12);
     const existing = activeStories().filter(s => s.ak !== 'user').map(s => s.author);
-    const prompt = `${await taskHeader(`invent Instagram stories posted in the last hours by people around ${getUserName()}.`)}
+    const prompt = `${await taskHeader(`invent Instagram stories posted in the last hours by people around ${getUserName()}.`,{contactNames:plausibleCastAuthors(8)})}
 People who might post (${getUserName()}'s phone contacts): ${names.join(', ') || '—'}. You may also add ONE local celebrity or acquaintance from the roleplay world.
 ${existing.length ? `These people ALREADY have an active story (skip them): ${existing.join(', ')}.` : ''}
 Invent 2-4 stories: slice-of-life moments fitting the current story timeline and each person's character. For each: "author" — name from the list (or the celebrity), "photo" — ONE vivid sentence of what the story shows, "caption" — short overlay text or empty string.
@@ -1960,6 +1960,9 @@ async function taskHeader(what, { publicOnly = false, contactNames = [], brief =
 
 // Шапка для всего, что пишет «город»: приватные строки журнала в срез не
 // идут, и отдельно сказано, чего посторонние знать не могут.
+function recentSocialActors(post,extra=[]){
+    return [...new Set([...extra,post?.author,...(post?.comments||post?.replies||[]).slice(-8).map(x=>x.author),...plausibleCastAuthors(8)].filter(n=>typeof n==='string'&&n&&!isUserAuthor(n)))].slice(0,10);
+}
 async function taskHeaderPub(what) {
     return taskHeader(what, { publicOnly: true });
 }
@@ -1976,7 +1979,7 @@ export async function regenerateTweet(id) {
     if (!tw || tw.ak === 'user') return false;
     const others = s.tweets.filter(x => x.id !== id).slice(0, 6)
         .map(x => `- ${x.author}: "${String(x.text).slice(0, 90)}"`).join('\n');
-    const prompt = `${await taskHeader(`rewrite ONE tweet by ${tw.author} for the feed on ${getUserName()}'s phone.`)}
+    const prompt = `${await taskHeader(`rewrite ONE tweet by ${tw.author} for the feed on ${getUserName()}'s phone.`,{contactNames:[tw.author]})}
 ${contactsBlock()}
 Previous version of this tweet (write a DIFFERENT one, same author, same voice): "${String(tw.text).slice(0, 280)}"
 ${others ? `Other tweets already in the feed (do not repeat their topics):\n${others}` : ''}
@@ -2000,7 +2003,7 @@ export async function regenerateIgPost(id) {
     const s = getSocial();
     const post = s.igPosts.find(x => x.id === id) || s.ofPosts.find(x => x.id === id);
     if (!post || post.ak === 'user') return false;
-    const prompt = `${await taskHeader(`rewrite ONE Instagram post by ${post.author} for the feed on ${getUserName()}'s phone.`)}
+    const prompt = `${await taskHeader(`rewrite ONE Instagram post by ${post.author} for the feed on ${getUserName()}'s phone.`,{contactNames:[post.author]})}
 ${contactsBlock()}
 Previous version (write a DIFFERENT one, same author, same voice): photo was "${String(post.imgDesc || '').slice(0, 200)}", caption "${String(post.caption || '').slice(0, 200)}"
 Return the new photo description (what is IN the frame, one vivid sentence) and its caption (short, the way this person writes).
@@ -2085,7 +2088,7 @@ For quote-retweets: {"author":"...","handle":"...","text":"their commentary","ty
 export async function generateTweetComments(tweet) {
     requirePhoneApp('tw');
     const existing = (tweet.replies || []).map(r => `${r.author}: ${r.text}`).join('\n');
-    const prompt = `${await taskHeader('generate replies under a tweet in the Twitter-like app.')}
+    const prompt = `${await taskHeader('generate replies under a tweet in the Twitter-like app.',{contactNames:recentSocialActors(tweet)})}
 Tweet by ${tweet.author} (${tweet.handle || makeHandle(tweet.author)}): "${tweet.text}"
 ${tweet.advertisement ? `This is a PAID AD for ${tweet.advertisement.brand} (${tweet.advertisement.product}). Brief: ${tweet.advertisement.brief}. Risk level: ${tweet.advertisement.risk}. The audience MUST notice the sponsorship: mix believable support, skepticism, jokes, criticism and questions; controversial offers should provoke stronger disagreement.` : ''}
 ${existing ? `Existing replies (do not repeat):\n${existing}\n` : ''}
@@ -2390,7 +2393,7 @@ export async function generateChannelComments(channel, post, { userComment = nul
             ? `${getUserName()} just replied to ${replyTo}'s comment: «${userComment}». ${replyTo} answers FIRST, then 1-2 others react.`
             : `${getUserName()} just commented: «${userComment}». Someone answers them.`)
         : '';
-    const prompt = `${await taskHeader(`write the discussion under a post in the channel «${channel.name}».`)}
+    const prompt = `${await taskHeader(`write the discussion under a post in the channel «${channel.name}».`,{contactNames:recentSocialActors(post,[channel.author])})}
 Channel: «${channel.name}»${channel.desc ? ` — ${channel.desc}` : ''}${channel.mine ? ` — this is ${getUserName()}'s OWN channel` : ''}.
 Post: ${post.text || post.imgDesc || '(photo)'}
 ${existing ? `Comments so far (do NOT repeat):\n${existing}` : ''}
@@ -2409,7 +2412,7 @@ export async function generateMyChannelFeedback(channel, post) {
     requirePhoneApp('chans');
     const separatePhoto = await prepareSeparatePhoto(post);
     const wantDesc = !separatePhoto && !!post.image && !post.imgDesc;
-    const prompt = `${await taskHeader(`react to the post ${getUserName()} just published in their own channel «${channel.name}».`)}
+    const prompt = `${await taskHeader(`react to the post ${getUserName()} just published in their own channel «${channel.name}».`,{contactNames:recentSocialActors(post)})}
 Channel: «${channel.name}»${channel.desc ? ` — ${channel.desc}` : ''}, ${channel.subs} subscribers.
 Post: ${post.text || post.imgDesc || '(photo)'}${post.image && !separatePhoto ? ' (the ACTUAL image is attached — look at it and react to what you see)' : ''}${separatePhoto ? `\nVisible photo contents: ${JSON.stringify(post.imgDesc)}` : ''}
 ${contactsBlock()}
@@ -2477,7 +2480,7 @@ export async function generateDiscordFeed(server, channel, existingMsgs = [], us
             ? `${getUserName()} (${handleFor('user', getUserName())}) just REPLIED to ${replyTo.author}'s message «${replyTo.text}» with: "${userText}" — ${replyTo.author} SHOULD answer them back, others may chime in.`
             : `${getUserName()} (${handleFor('user', getUserName())}) just posted: "${userText}" — several replies MUST react to their message (agree, argue, joke, @-mention them).`)
         : 'Write a natural slice of ongoing conversation fitting the topic.';
-    const prompt = `${await taskHeader(`write fresh messages in the «${channel.name}» channel of the «${server.name}» Discord server.`)}
+    const prompt = `${await taskHeader(`write fresh messages in the «${channel.name}» channel of the «${server.name}» Discord server.`,{contactNames:(server.members||[]).slice(0,10)})}
 Server: ${server.desc || server.name}. Channel topic: ${channel.topic || channel.name}. Members: ${(server.members || []).join(', ')}.
 ${ex ? `Recent channel history:\n${ex}\n` : ''}${userEvent}
 4-8 messages, casual internet register matching the server vibe, authors ONLY from the member list, no timestamps. ${uiLangLine()}
@@ -2589,7 +2592,7 @@ export async function generateStreamTick(stream, chatLog = [], userComment = nul
         : (userComment
             ? `${who} just wrote in the stream chat: "${userComment}" — the STREAMER may notice and react on stream (read it aloud, answer, laugh), and chat may reply to them.`
             : 'Advance the stream a little: something happens on screen.');
-    const prompt = `${await taskHeader(`continue the live stream «${stream.title}» by ${stream.streamer} that ${getUserName()} is watching.`)}
+    const prompt = `${await taskHeader(`continue the live stream «${stream.title}» by ${stream.streamer} that ${getUserName()} is watching.`,{contactNames:recentSocialActors({author:stream.streamer},chatLog.slice(-8).map(x=>x.author))})}
 Category: ${stream.category}. Current frame: ${stream.scene}
 ${ex ? `Recent stream chat:\n${ex}\n` : ''}${userEvent}
 Return: "scene" — NEW one-sentence description of the frame now (changed by events${userComment ? ' and possibly their comment' : ''}); "streamer" — what the streamer says/does (1-2 sentences, their live voice); "chat" — 3-6 viewer messages (short, twitch-style, varied nicks${userComment ? ', some replying to them' : ''}); "viewers" — updated count (drift it slightly).
@@ -2607,7 +2610,7 @@ export async function generateMyStreamTick(myStream, chatLog = [], userLine = nu
     const nickLine = userNick && userNick !== getUserName()
         ? `Their channel nick is "${userNick}" — viewers call them that, NOT by their real name.`
         : '';
-    const prompt = `${await taskHeader(`${getUserName()} is LIVE on their own stream «${myStream.title}» — generate their audience.`)}
+    const prompt = `${await taskHeader(`${getUserName()} is LIVE on their own stream «${myStream.title}» — generate their audience.`,{contactNames:recentSocialActors(null,chatLog.slice(-8).map(x=>x.author))})}
 Category: ${myStream.category || '—'}. Viewers now: ${myStream.viewers || 0}. On screen: ${myStream.scene || 'they just went live'}
 ${nickLine}
 ${ex ? `Recent chat:\n${ex}\n` : ''}${userLine ? `They just said/did on stream: "${userLine}" — the chat REACTS to that.` : 'Chat lives its life: greetings, questions, emote spam, maybe a new follower.'}
@@ -2684,7 +2687,7 @@ export async function generateIgComments(post) {
     const formatLine = wantDesc
         ? `Format — STRICT JSON OBJECT: {"photo_description":"visible subjects and details, one concise paragraph (who/what, pose, clothes, setting, lighting, mood, details)","comments":[{"author":"Имя","text":"...","type":"contact|random","sentiment":"positive|neutral|negative"},...]}`
         : `Format: [{"author":"Имя","text":"...","type":"contact|random","sentiment":"positive|neutral|negative"},...]`;
-    const prompt = `${await taskHeader('generate comments under an Instagram post.')}
+    const prompt = `${await taskHeader('generate comments under an Instagram post.',{contactNames:recentSocialActors(post)})}
 ${post.advertisement ? `This is a PAID AD for ${post.advertisement.brand} (${post.advertisement.product}). Brief: ${post.advertisement.brief}. Risk level: ${post.advertisement.risk}. The audience MUST recognize the sponsorship and react naturally; include both fans and skeptical/critical accounts, especially for controversial products.` : ''}
 Post by ${post.author}. ${photoLine}
 Caption: "${post.caption || '(none)'}"

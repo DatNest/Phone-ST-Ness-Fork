@@ -691,7 +691,8 @@ export function applySkin() {
         styleEl.id = 'gp-custom-css';
         document.head.appendChild(styleEl);
     }
-    styleEl.textContent = appearanceSettings().customCss || '';
+    const customCss=appearanceSettings().customCss||'';
+    if(styleEl.textContent!==customCss)styleEl.textContent=customCss;
     if(ph)applySettingsPalette(ph);
     applyWallpaper();
 }
@@ -902,7 +903,7 @@ function tickClockBatched() {
 const BLEED_SCREENS = new Set(['appstore','discord', 'dchannel', 'twitch', 'stream', 'mystream', 'igstory', 'ig', 'igview', 'ignew', 'ignewstory', 'igdms', 'igdm', 'igactivity', 'lock', 'browser', 'maps', 'phone', 'contacts', 'thread', 'bank', 'banktx', 'bankloan', 'bankmortgage', 'bankrec', 'chans', 'shop', 'shopcat']);
 
 let launcherRefreshPending=false;
-export function render(){return withPhoneReadBatch(renderBatched);}
+export function render(){if(!isPhoneOpen())return;return withPhoneReadBatch(renderBatched);}
 function renderBatched() {
     const screen = document.getElementById('gp-screen');
     if (!screen || !isPhoneOpen()) return;
