@@ -2262,6 +2262,7 @@ function renderThread(screen) {
                 bubbles += `<div class="gp-day"><span>${label}</span></div>`;
             }
         }
+        if(!m.time&&m.rpDate&&m.rpDate!==lastDay){lastDay=m.rpDate;bubbles+='<div class="gp-day"><span>'+esc(m.rpDate)+'</span></div>';}
         const tm = m.rpTime || (m.time ? fmtTime(m.time) : '');
         // Фото в смс: реальное (юзер приложила) или заглушка с описанием (ММС от персонажа)
         let media = '';

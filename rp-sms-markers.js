@@ -2,13 +2,13 @@
 export const defaultSmsMarkers={enabled:false,every:2,start:'>',end:'\\n',template:'{time} | {name}: {text}'};
 const decode=v=>String(v??'').slice(0,512).replace(/\\n/g,'\n').replace(/\\t/g,'\t');
 const escape=v=>v.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\$&');
-export function smsMarkerConfig(raw={}){return {...defaultSmsMarkers,...raw,enabled:raw.enabled===true,every:Number(raw.every)===1?1:2};}
+export function smsMarkerConfig(raw={}){raw=raw&&typeof raw==='object'?raw:{};return {...defaultSmsMarkers,...raw,enabled:raw.enabled===true,every:Number(raw.every)===1?1:2};}
 function clean(s){return String(s??'').replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'').replace(/<!--\s*tel:[\s\S]*?-->/gi,'');}
 function plain(s){return s.replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\*{1,3}|_{2,3}/g,'').replace(/^[ \t]*>[ \t]*/gm,'');}
 export function compileSmsTemplate(value){
- const t=plain(decode(value)).trim(),parts=t.split(/(\{(?:time|name|to|text)\})/g),fields=parts.filter(p=>/^\{(?:time|name|to|text)\}$/.test(p));
- if(!fields.includes('{name}')||!fields.includes('{time}')||!fields.includes('{text}')||new Set(fields).size!==fields.length||!t.endsWith('{text}'))throw Error('Нужны {time}, {name}, {text} в конце; {to} необязателен.');
- const capture={'{time}':'(?<time>(?:[01]?\\d|2[0-3]):[0-5]\\d)','{name}':'(?<name>[^\\r\\n:|<>]{1,100}?)','{to}':'(?<to>[^\\r\\n:|<>]{1,100}?)','{text}':''};
+ const t=plain(decode(value)).trim(),parts=t.split(/(\{(?:time|name|to|date|text)\})/g),fields=parts.filter(p=>/^\{(?:time|name|to|date|text)\}$/.test(p));
+ if(!fields.includes('{name}')||!fields.includes('{time}')||!fields.includes('{text}')||new Set(fields).size!==fields.length||!t.endsWith('{text}'))throw Error('Нужны {time}, {name}, {text} в конце; {to} и {date} необязательны.');
+ const capture={'{time}':'(?<time>(?:[01]?\\d|2[0-3]):[0-5]\\d)','{name}':'(?<name>[^\\r\\n:|<>]{1,100}?)','{to}':'(?<to>[^\\r\\n:|<>]{1,100}?)','{date}':'(?<date>(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[./]\\d{1,2}(?:[./]\\d{4})?))','{text}':''};
  const pattern=parts.map(p=>Object.hasOwn(capture,p)?capture[p]:escape(p).replace(/\s+/g,'[ \\t\\n]*')).join('');
  return new RegExp('(?:^|\\n)[ \\t]*'+pattern,'gu');
 }
@@ -25,6 +25,15 @@ function blocks(text,start,end){
   out.push({text:text.slice(from,stop),offset:from});cursor=stop+end.length;
  }return out;
 }
+export function parseSmsDate(value){
+ const raw=String(value||'');let year,month,day;
+ if(/^\d{4}-/.test(raw))[year,month,day]=raw.split('-').map(Number);
+ else [day,month,year]=raw.split(/[./]/).map(Number);
+ if(!day||!month||month>12||day>31||(year!==undefined&&(!Number.isInteger(year)||year<1||year>9999)))return null;
+ const d=new Date(0);d.setUTCFullYear(year??2000,month-1,day);
+ if(d.getUTCMonth()!==month-1||d.getUTCDate()!==day)return null;
+ return {day,month,...(year===undefined?{}:{year}),label:String(day).padStart(2,'0')+'.'+String(month).padStart(2,'0')+(year===undefined?'':'.'+year)};
+}
 export function parseMarkedSms(raw,settings){
  const cfg=smsMarkerConfig(settings),pattern=compileSmsTemplate(cfg.template),out=[];
  for(const block of blocks(clean(raw),decode(cfg.start),decode(cfg.end))){
@@ -35,7 +44,7 @@ export function parseMarkedSms(raw,settings){
    const photo=value.match(/\[(?:Фото|Photo)\s*:\s*([^\]]+)\]/iu);
    const name=m.groups.name.trim(),to=m.groups.to?.trim()||'',time=m.groups.time.padStart(5,'0');
    if(!name||!/\p{L}/u.test(name))continue;
-   out.push({name,to,time,text:(photo?value.replace(photo[0],''):value).trim().slice(0,2000),photoDesc:photo?photo[1].trim().slice(0,1000):'',offset:block.offset+m.index});
+   out.push({name,to,time,date:parseSmsDate(m.groups.date),text:(photo?value.replace(photo[0],''):value).trim().slice(0,2000),photoDesc:photo?photo[1].trim().slice(0,1000):'',offset:block.offset+m.index});
   }
  }
  return out;
@@ -51,7 +60,7 @@ function sources(message,external){
 const sourceKey=(message,external)=>signature(JSON.stringify([message?.swipe_id??0,...sources(message,external)]));
 export function markedSmsSnapshot(message,external=true){
  const saved=message?.extra?.glassphoneMarkedSms;
- return saved?.source===sourceKey(message,external)&&Array.isArray(saved.rows)?saved:null;
+ return saved&&Array.isArray(saved.rows)&&saved.source===sourceKey(message,external)?saved:null;
 }
 export function buildMarkedSmsSnapshot(message,settings,external=true){
  const cfg=smsMarkerConfig(settings),source=sourceKey(message,external),config=JSON.stringify(cfg),old=message?.extra?.glassphoneMarkedSms;
@@ -60,7 +69,7 @@ export function buildMarkedSmsSnapshot(message,settings,external=true){
  for(const [s,raw] of sources(message,external).entries()){
   const local=new Map();
   for(const row of parseMarkedSms(raw,cfg)){
-   const content=JSON.stringify([row.name.toLowerCase(),row.to.toLowerCase(),row.time,row.text,row.photoDesc]),n=(local.get(content)||0)+1;local.set(content,n);
+   const content=JSON.stringify([row.name.toLowerCase(),row.to.toLowerCase(),row.time,row.date?.label||'',row.text,row.photoDesc]),n=(local.get(content)||0)+1;local.set(content,n);
    if(n<=(counts.get(content)||0))continue;
    const id=signature(content)+':'+n,prev=oldRows.get(id);
    rows.push({...row,id,offset:row.offset+s*1000000,...(prev?.img?{img:prev.img}:{})});
@@ -73,4 +82,28 @@ export function recentSmsPosts(chat,excluded=()=>false){
  const picked=[];let count=0;
  for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(!m?.mes||m.is_system||excluded(m))continue;count++;if(picked.length<2)picked.push({message:m,index:i});}
  return {count,picked:picked.reverse()};
+}
+
+/** Merge source mirrors and explicit phone tags one-to-one after contact identity reconciliation. */
+export function mergeMarkedSmsEntries(entries,normalize){
+ const marked=entries.filter(e=>e.rpMarked),other=entries.filter(e=>!e.rpMarked),used=new Set();
+ const value=v=>normalize(v)||String(v||'').trim();
+ const same=(a,b)=>{
+   if(a.idx!==b.idx||a.dir!==b.dir||!!a.voice!==!!b.voice||b.shot)return false;
+   const at=value(a.text),bt=value(b.text),ap=value(a.photoDesc),bp=value(b.photoDesc);
+   if(ap&&bp)return ap===bp&&(!at||!bt||at===bt);
+   if(ap&&bt===value('[Фото: '+a.photoDesc+']'))return true;
+   if(ap&&bt===value('[Photo: '+a.photoDesc+']'))return true;
+   return !!at&&at===bt;
+ };
+ const merged=marked.map(m=>{
+   const match=other.find(x=>!used.has(x)&&!x.rpInferred&&same(m,x))||other.find(x=>!used.has(x)&&same(m,x));
+   if(!match)return m;
+   used.add(match);
+   return {...match,...m,photoDesc:m.photoDesc||match.photoDesc,img:m.img||match.img,
+     reactions:m.reactions?.length?m.reactions:match.reactions,botReactions:match.botReactions};
+ });
+ // A prose heuristic and a tel tag may both mirror the same marked message.
+ for(const x of other)if(x.rpInferred&&marked.some(m=>same(m,x)))used.add(x);
+ return [...other.filter(x=>!used.has(x)),...merged.filter(x=>!x.rpMarkerHidden)];
 }

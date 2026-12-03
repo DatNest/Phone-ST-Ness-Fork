@@ -1,5 +1,5 @@
 import { readLocalStoryClock } from './story-clock-markers.js';
-import { defaultSmsMarkers,smsMarkerConfig,markedSmsSnapshot,buildMarkedSmsSnapshot,recentSmsPosts,compileSmsTemplate } from './rp-sms-markers.js';
+import { defaultSmsMarkers,smsMarkerConfig,markedSmsSnapshot,buildMarkedSmsSnapshot,recentSmsPosts,compileSmsTemplate,mergeMarkedSmsEntries } from './rp-sms-markers.js';
 import { smsReactions } from './sms-reactions.js';
 import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
 import { PHONE_APPS, phoneAppId, phoneAppInstalled, phoneTagApp } from './phone-apps.js';
@@ -449,6 +449,8 @@ export async function wipePhoneTraces() {
         for (let i = chat.length - 1; i >= 0; i--) {
             const m = chat[i];
             if (!m || typeof m.mes !== 'string') continue;
+            if(m.extra?.glassphoneMarkedSms){delete m.extra.glassphoneMarkedSms;cleaned++;}
+            for(const swipe of m.swipe_info||[])if(swipe?.extra?.glassphoneMarkedSms)delete swipe.extra.glassphoneMarkedSms;
             // Целиком наши строки журнала — удаляем сообщение
             if (/<!--\s*tel:log\s*-->/i.test(m.mes)) {
                 chat.splice(i, 1);
@@ -1387,7 +1389,7 @@ function scanChatUncached() {
 
         // Explicit user-configured SMS markup: cached on the actual source post,
         // never inserted into visible RP text. Old imports remain after the scan window moves.
-        if(!isAppJournal(msg)&&!isPhoneOnlyClockMessage(msg)&&!(!msg.is_user&&wasPhoneQuietAt(i))){
+        if(isPhoneAppInstalled('list')&&!isAppJournal(msg)&&!isPhoneOnlyClockMessage(msg)&&!(!msg.is_user&&wasPhoneQuietAt(i))){
             const snapshot=markedSmsSnapshot(msg,getSettings().externalBlocks!==false);
             for(const row of snapshot?.rows||[]){
                 const fromUser=isUserName(row.name);
@@ -1398,20 +1400,16 @@ function scanChatUncached() {
                 const key=resolveContactKey(peer),dir=fromUser?'out':'in';
                 if(dir==='in'&&wasSmsBlockedAt(key,i))continue;
                 const eventId=i+':'+(10000000+row.offset);
-                if(getMeta().rpSmsHidden[eventId])continue;
-                const existing=threads.get(key)?.messages.find(x=>x.idx===i&&x.dir===dir&&!x.rpMarked&&(
-                    row.text&&normalizeSocialText(x.text)===normalizeSocialText(row.text)||
-                    row.photoDesc&&(normalizeSocialText(x.photoDesc)===normalizeSocialText(row.photoDesc)||normalizeSocialText(x.text)===normalizeSocialText('[Фото: '+row.photoDesc+']'))
-                ));
-                const markedTime=time?new Date(time.getTime()):null;
-                if(markedTime){const [h,m]=row.time.split(':').map(Number);markedTime.setHours(h,m,0,0);}
-                if(existing){
-                    existing.rpTime=row.time;if(markedTime)existing.time=markedTime;
-                    if(row.photoDesc&&!existing.photoDesc){existing.photoDesc=row.photoDesc;if(!row.text)existing.text='';}
-                    continue;
+                const hidden=!!getMeta().rpSmsHidden[eventId];
+                const markedDate=row.date||(!time&&getSettings().storyClockMode!=='ai'?readLocalStoryClock([msg],getSettings(),isPhoneOnlyClockMessage):null);
+                let markedTime=time&&!row.date?new Date(time.getTime()):null;
+                if(!markedTime&&Number.isInteger(markedDate?.year)&&markedDate.month&&markedDate.day){
+                    markedTime=new Date(0);markedTime.setFullYear(markedDate.year,markedDate.month-1,markedDate.day);
                 }
-                pushMsg(peer,{dir,text:row.text,idx:i,time:markedTime,rpTime:row.time,from:dir==='in'?peer:undefined,
-                    tagStart:10000000+row.offset,eventId,rpInferred:true,rpMarked:true,rpMarkerId:row.id,
+                if(markedTime){const [h,m]=row.time.split(':').map(Number);markedTime.setHours(h,m,0,0);}
+                const rpDate=markedDate?.day&&markedDate?.month?String(markedDate.day).padStart(2,'0')+'.'+String(markedDate.month).padStart(2,'0'):'';
+                pushMsg(peer,{dir,text:row.text,idx:i,time:markedTime,rpTime:row.time,rpDate,from:dir==='in'?peer:undefined,
+                    tagStart:10000000+row.offset,eventId,rpInferred:true,rpMarked:true,rpMarkerHidden:hidden,rpMarkerId:row.id,
                     photoDesc:row.photoDesc||undefined,img:row.img||undefined,
                     reactions:smsReactions(Array.isArray(getMeta().rpSmsReactions[eventId])?{reactions:getMeta().rpSmsReactions[eventId]}:{react:getMeta().rpSmsReactions[eventId]})});
                 addContact(peer,'','rp-sms-marker',true);
@@ -1534,6 +1532,7 @@ function scanChatUncached() {
         else existing.messages.push(...thread.messages);
     }
     for (const thread of unifiedThreads.values()) {
+        thread.messages=mergeMarkedSmsEntries(thread.messages,normalizeSocialText);
         thread.messages.sort((a,b)=>(a.idx-b.idx)||((a.tagStart??0)-(b.tagStart??0)));
         // A single RP event can be represented both as prose and as a
         // tel:sms tag, possibly under a short/full contact alias. Keep one
@@ -1544,7 +1543,7 @@ function scanChatUncached() {
             const normalized=normalizeSocialText(entry.text);
             const doubled=unique.some(previous => {
                 if(previous.dir!==entry.dir) return false;
-                if(previous.rpMarked&&entry.rpMarked)return previous.eventId===entry.eventId;
+                if(previous.rpMarked||entry.rpMarked)return previous.eventId===entry.eventId;
                 if(!previous.rpInferred && !entry.rpInferred && previous.eventId !== entry.eventId) return false;
                 if(Boolean(previous.voice)!==Boolean(entry.voice)
                    || Boolean(previous.img)!==Boolean(entry.img)

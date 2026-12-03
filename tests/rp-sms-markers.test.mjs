@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultSmsMarkers,parseMarkedSms,buildMarkedSmsSnapshot,markedSmsSnapshot,recentSmsPosts} from '../rp-sms-markers.js';
+import {defaultSmsMarkers,parseMarkedSms,buildMarkedSmsSnapshot,markedSmsSnapshot,recentSmsPosts,mergeMarkedSmsEntries,parseSmsDate} from '../rp-sms-markers.js';
 test('screenshot Markdown format captures sender time and photo',()=>{
  const raw='Narration\n> ***18:10 | ААНГ:*** [Фото: глиняная кружка с имбирным отваром]\n> ***18:10 | ААНГ:*** Докладываю: выжил.\n';
  const rows=parseMarkedSms(raw,defaultSmsMarkers);
@@ -20,3 +20,17 @@ test('mirrored sources do not duplicate, repeated messages remain, image persist
  message.mes='> 18:11 | Аанг: Привет';message.extra.display_text=message.mes;assert.equal(markedSmsSnapshot(message),null);
 });
 test('only two latest real RP posts selected',()=>{const p=recentSmsPosts([{mes:'a'},{mes:'b'},{mes:'system',is_system:true},{mes:'c'}]);assert.equal(p.count,3);assert.equal(p.picked[0].index,1);assert.equal(p.picked[1].index,3);});
+
+test('optional dates are parsed without inventing a year',()=>{
+ const rows=parseMarkedSms('> 03.09 18:10 | Аанг: Привет',{template:'{date} {time} | {name}: {text}'});
+ assert.equal(rows[0].date.label,'03.09');assert.equal(rows[0].date.year,undefined);assert.equal(parseSmsDate('31.02'),null);assert.equal(parseSmsDate('2026-09-03').year,2026);
+});
+test('marked photos merge with explicit tags and retain time, images, and hide state',()=>{
+ const mark={idx:2,dir:'in',text:'',photoDesc:'кружка',rpMarked:true,rpTime:'18:10',eventId:'2:100',img:'/new.png'};
+ const explicit={idx:2,dir:'in',text:'[Фото: кружка]',photoDesc:'кружка',img:'/old.png',tagText:'tag'};
+ const normalize=x=>String(x||'').toLowerCase().trim();
+ const result=mergeMarkedSmsEntries([explicit,mark],normalize);
+ assert.equal(result.length,1);assert.equal(result[0].rpTime,'18:10');assert.equal(result[0].img,'/new.png');assert.equal(result[0].text,'');
+ assert.equal(mergeMarkedSmsEntries([explicit,{...mark,rpMarkerHidden:true}],normalize).length,0);
+ assert.equal(mergeMarkedSmsEntries([mark,{...mark,eventId:'2:101'}],normalize).length,2);
+});
