@@ -1383,8 +1383,8 @@ function scanChatUncached() {
                 if (j.photo) entry.photoDesc = String(j.photo).slice(0, 200);
                 if (j.shot) entry.shot = j.shot;
                 if (groupName) {
-                    if (body || entry.img) pushMsg(`group:${keyOf(groupName)}`, entry, groupName);
-                } else if (to && (body || entry.img)) {
+                    if (body || entry.img || entry.photoDesc) pushMsg(`group:${keyOf(groupName)}`, entry, groupName);
+                } else if (to && (body || entry.img || entry.photoDesc)) {
                     pushMsg(to, entry);
                     // Раз юзер пишет этому имени — контакт точно есть
                     const inApp = getMeta().tinder?.matches?.some(match => match.inApp && resolveContactKey(match.name) === resolveContactKey(to));

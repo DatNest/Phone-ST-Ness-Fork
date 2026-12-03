@@ -20,6 +20,7 @@ import { openGroupComposer } from './group-composer.js';
 import { decorateThreadHeader } from './thread-profile.js';
 import { applyThreadAppearance, editThreadAppearance, clearThreadAppearance, threadAppearance } from './thread-appearance.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
+import { createSmsAttachmentDrafts, normalizeSmsPhotoDescription, smsPhotoToken, SMS_PHOTO_DESCRIPTION_LIMIT } from './sms-attachment.js';
 import { profileSourcesHtml, bindProfileSources, applyProfileTheme } from './profile-sources-ui.js';
 import { renderBankApp } from './bank-ui.js';
 import { renderChannelList } from './channel-list.js';
@@ -126,7 +127,7 @@ let lastUnlockedScreen = 'home';
 let smsDelivery=null;
 let typingKey = null;           // тред, в котором «печатает…»
 let sending = false;
-let _smsDraftImage = null;      // фото, приложенное к смс (dataURL до отправки)
+const smsAttachmentDrafts = createSmsAttachmentDrafts(); // per RP chat and SMS thread
 let _smsDraftVoice = false;     // режим голосового: текст уйдёт как расшифровка
 
 // Черновики полей ввода. Живут ВНЕ DOM, поэтому переживают и перерисовку
@@ -2268,6 +2269,9 @@ function renderThread(screen) {
     const t = getThread(currentThreadKey);
     const delivery=smsDelivery?.owner===getMeta()&&smsDelivery.key===currentThreadKey?smsDelivery:null;
     if (!t) { currentScreen = 'list'; renderList(screen); return; }
+    const attachmentOwner=getMeta();
+    const attachment=smsAttachmentDrafts.get(attachmentOwner,t.key);
+    const attachmentCurrent=()=>getMeta()===attachmentOwner&&currentScreen==='thread'&&currentThreadKey===t.key&&isPhoneOpen();
     const previousList=screen.querySelector('#gp-msgs');
     const scrollState=previousList?.dataset.threadKey===t.key?rememberSmsScroll(previousList):null;
     const reactionAvatar=avatarForAuthor('user');
@@ -2371,12 +2375,11 @@ function renderThread(screen) {
             ${bubbles || `<div class="gp-empty gp-empty-thread"><div class="gp-empty-icon">${ic('fa-message')}</div><div class="gp-empty-text">Начни переписку — сообщение попадёт<br>прямо в ролевую</div></div>`}
             ${typing}
         </div>
-        ${_smsDraftImage ? `<div class="gp-sms-attach"><img src="${esc(_smsDraftImage)}" alt=""><span>Фото приложено</span><button class="gp-iconbtn gp-danger" id="gp-attach-clear">${ic('fa-xmark')}</button></div>` : ''}
+        ${attachment ? `<div class="gp-sms-attach">${attachment.image ? `<img src="${esc(attachment.image)}" alt="">` : ic('fa-image')}<span>${attachment.image ? tr('Фото приложено') : esc(attachment.description)}</span><button type="button" class="gp-iconbtn gp-danger" id="gp-attach-clear" aria-label="${esc(lang()==='en'?'Remove attachment':'Убрать вложение')}">${ic('fa-xmark')}</button></div>` : ''}
         <div class="gp-inputbar">
             ${t.messages.length > 0 && !t.messages.at(-1)?.rpInferred
                 ? `<button class="gp-iconbtn gp-regen" id="gp-regen" title="Другой ответ" ${sending ? 'disabled' : ''}>${ic('fa-rotate-right')}</button>` : ''}
             <button class="gp-iconbtn" id="gp-attach" title="Приложить фото">${ic('fa-paperclip')}</button>
-            <input type="file" id="gp-attach-file" accept="image/*" style="display:none">
             <button class="gp-iconbtn${_smsDraftVoice ? ' gp-voice-armed' : ''}" id="gp-voice-toggle" title="Голосовое сообщение">${ic('fa-microphone')}</button>
             <textarea id="gp-input" rows="1" placeholder="${_smsDraftVoice ? 'Расшифровка голосового...' : 'Сообщение...'}"></textarea>
             <button class="gp-send" id="gp-send" ${sending ? 'disabled' : ''}>${ic('fa-paper-plane')}</button>
@@ -2453,22 +2456,66 @@ function renderThread(screen) {
         updateFabBadge();
     });
 
-    // Скрепка: приложить фото к смс
-    const attachBtn = screen.querySelector('#gp-attach');
-    const attachFile = screen.querySelector('#gp-attach-file');
-    attachBtn?.addEventListener('click', () => attachFile?.click());
-    attachFile?.addEventListener('change', async () => {
-        const f = attachFile.files?.[0];
-        if (!f) return;
-        try {
-            _smsDraftImage = await compressImage(f, 720, 0.82);
+    // The file picker and described MMS are two choices in one native phone sheet.
+    screen.querySelector('#gp-attach')?.addEventListener('click', () => {
+        const L=(ru,en)=>lang()==='en'?en:ru;
+        const view='thread:'+t.key;
+        const commitAttachment=value=>{
+            if(!attachmentCurrent())return;
+            smsAttachmentDrafts.set(attachmentOwner,t.key,value);
             render();
-        } catch (e) {
-            toast('Не удалось загрузить фото', 'fa-circle-exclamation');
-        }
+        };
+        const chooser=openPhoneSheet(screen,L('Вложение','Attachment'),
+            '<div class="gp-image-repeat-actions"><button type="button" data-sms-pick>'+ic('fa-image')+
+            '<span><b>'+L('Выбрать файл','Choose file')+'</b><small>'+L('Фото из галереи','Photo from your gallery')+'</small></span></button>'+
+            '<button type="button" data-sms-describe>'+ic('fa-wand-magic-sparkles')+
+            '<span><b>'+L('Сгенерировать','Generate')+'</b><small>'+L('Описать фото, нарисовать позже по желанию','Describe a photo and draw it later if desired')+'</small></span></button></div>'+
+            '<input type="file" data-sms-file accept="image/*" hidden>',view);
+        const file=chooser.querySelector('[data-sms-file]');
+        const pick=chooser.querySelector('[data-sms-pick]');
+        const describe=chooser.querySelector('[data-sms-describe]');
+        pick.onclick=()=>file.click();
+        file.onchange=async()=>{
+            const f=file.files?.[0];
+            file.value='';
+            if(!f)return;
+            pick.disabled=describe.disabled=true;
+            try{
+                const image=await compressImage(f,720,0.82);
+                if(!chooser.isConnected||!attachmentCurrent())return;
+                closePhoneSheet(chooser);
+                commitAttachment({image});
+            }catch(e){
+                if(chooser.isConnected&&attachmentCurrent()){
+                    pick.disabled=describe.disabled=false;
+                    toast('Не удалось загрузить фото','fa-circle-exclamation');
+                }
+            }
+        };
+        describe.onclick=()=>{
+            const previous=smsAttachmentDrafts.get(attachmentOwner,t.key)?.description||'';
+            closePhoneSheet(chooser);
+            const sheet=openPhoneSheet(screen,L('Описание фотографии','Photo description'),
+                '<div class="gp-add-form"><label class="gp-field"><span>'+L('Что на фото','What is in the photo')+
+                '</span><textarea rows="3" data-sms-description maxlength="'+SMS_PHOTO_DESCRIPTION_LIMIT+'" placeholder="'+
+                L('Например: чашка кофе у окна на рассвете','For example: a cup of coffee by the window at sunrise')+
+                '">'+esc(previous)+'</textarea></label><button type="button" class="gp-primary" data-sms-confirm>'+ic('fa-check')+' '+
+                L('Приложить описание','Attach description')+'</button></div>',view);
+            const field=sheet.querySelector('[data-sms-description]');
+            const confirm=sheet.querySelector('[data-sms-confirm]');
+            const update=()=>{confirm.disabled=!normalizeSmsPhotoDescription(field.value);};
+            field.addEventListener('input',update);
+            update();
+            confirm.onclick=()=>{
+                const description=normalizeSmsPhotoDescription(field.value);
+                if(!description||!attachmentCurrent())return;
+                closePhoneSheet(sheet);
+                commitAttachment({description});
+            };
+        };
     });
     screen.querySelector('#gp-attach-clear')?.addEventListener('click', () => {
-        _smsDraftImage = null;
+        smsAttachmentDrafts.clear(attachmentOwner,t.key);
         render();
     });
 
@@ -2626,22 +2673,23 @@ function renderThread(screen) {
         if (!m || !m.photoDesc) return;
         const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
         if (_mmsGenBusy.has(genKey)) return;
-        if (!_imgGenReady) {
-            const ready = await isImageGenAvailable();
-            if (!ready) {
-                toast('Картинко-расширение не установлено — генерация недоступна', 'fa-circle-exclamation');
-                return;
-            }
-            _imgGenReady = true;
-        }
+        const owner=getMeta();
         _mmsGenBusy.add(genKey);
-        render();
         try {
+            if (!_imgGenReady) {
+                const ready = await isImageGenAvailable();
+                if (!ready) {
+                    toast('Картинко-расширение не установлено — генерация недоступна', 'fa-circle-exclamation');
+                    return;
+                }
+                _imgGenReady = true;
+            }
+            if(getMeta()!==owner||!attachmentCurrent())return;
+            render();
             // Своё отправленное фото снимала она сама, чужое — собеседник:
             // от этого зависит и реф, и кто в кадре
             const mine = m.dir === 'out';
             const author = mine ? getUserName() : (m.from || t.name);
-            const owner=getMeta();
             const src = await generatePostImage(
                 { imgDesc: m.photoDesc, author, ak: mine ? 'user' : `contact:${keyOf(author)}`, kind: 'ig', mms: !mine },
                 (status) => {
@@ -7085,12 +7133,14 @@ async function doSend(key, opts = {}) {
     const fromInput = opts.text === undefined;
     const text = (fromInput ? (input?.value || '') : opts.text).trim();
     const shot = opts.shot || null;
-    if (!text && !_smsDraftImage && !shot) return;
+    const attachment = fromInput ? smsAttachmentDrafts.get(owner,key) : null;
+    const draftImg = attachment?.image || null;
+    const draftDesc = attachment?.description || '';
+    if (!text && !draftImg && !draftDesc && !shot) return;
     const t = getThread(key);
     const name = t ? (t.originalName||t.name||t.key) : key;
     const isGroup = !!t?.isGroup;
-    const draftImg = fromInput ? _smsDraftImage : null;
-    if (fromInput) _smsDraftImage = null;
+    if (fromInput) smsAttachmentDrafts.clear(owner,key);
     const asVoice = fromInput && _smsDraftVoice && !!text; // голосовое без расшифровки не бывает
     if (fromInput) _smsDraftVoice = false;
 
@@ -7101,6 +7151,7 @@ async function doSend(key, opts = {}) {
     const markerBase = isGroup ? { to: `группа:${name}` } : { to: name, contactKey:key };
     if (asVoice) markerBase.voice = true;
     if (shot) markerBase.shot = shot;
+    if (draftDesc) markerBase.photo = draftDesc;
     const marker = `<!--tel:out:${JSON.stringify(markerBase)}-->`;
     // Видимый формат по языку интерфейса ([SMS → X] на англ); сканер понимает оба
     const en = lang() === 'en';
@@ -7108,10 +7159,10 @@ async function doSend(key, opts = {}) {
     const visible = isGroup
         ? (en ? `[${kindTok} to chat «${name}»]` : `[${kindTok} в чат «${name}»]`)
         : `[${kindTok} → ${name}]`;
-    const photoTok = en ? '*photo*' : '*фото*';
+    const photoTok = smsPhotoToken(draftDesc,en);
     // Скрин виден и модели: она должна понимать, ЧТО именно переслали
     const shotTok = shot ? `*${shot.app === 'msg' ? (en ? 'forwarded' : 'переслано') : (en ? 'screenshot' : 'скрин')}: ${shotLabel(shot)}*` : '';
-    const mes = `${marker}\n${visible} ${draftImg ? photoTok + ' ' : ''}${shotTok ? shotTok + ' ' : ''}${text}`;
+    const mes = `${marker}\n${visible} ${draftImg || draftDesc ? photoTok + ' ' : ''}${shotTok ? shotTok + ' ' : ''}${text}`;
 
     try {
         await sendMessageAsUser(mes);
@@ -7139,7 +7190,7 @@ async function doSend(key, opts = {}) {
         updatePhoneInjection();
         const thread = getThread(key) || t || {key,name,originalName:name,isGroup,members:[]};
         const reply = await generatePrivateSmsReply({threadKey:key, contactName:name, isGroup,
-            members:thread.members || [], image:draftImg});
+            members:thread.members || [], image:draftImg, photoDescription:draftDesc});
         if (getMeta() !== owner || !phoneActivityAllowed(activityVersion)) return;
         if (draftImg && reply.desc && outgoing) {
             outgoing.mes = outgoing.mes.replace(photoTok, `${photoTok.slice(0,-1)}: ${reply.desc}*`);

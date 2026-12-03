@@ -2612,7 +2612,7 @@ body.gp-theme-minimal .gp-toast-ava {
     color: var(--gp-text-dim);
 }
 .gp-sms-attach img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
-.gp-sms-attach span { flex: 1; }
+.gp-sms-attach span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .gp-sms-attach .gp-iconbtn { width: 26px; height: 26px; font-size: 10px; }
 
 /* v1.2: кликабельные статы OnlyFans */
