@@ -51,7 +51,7 @@ const DICT = {
     'График платежей':'Payment schedule','Досрочное погашение':'Early repayment','Удалить кредит?':'Delete loan?',
     'Запись исчезнет. Уже проведённые операции и баланс сохранятся.':'The entry will be removed. Existing transactions and the balance will be kept.',
     'Удалить операцию?':'Delete transaction?','Удалить платёж?':'Delete bill?','Проведённые оплаты останутся в истории.':'Completed payments will remain in history.',
-    'Платёж':'Payment','Остаток':'Balance','Валюта банка':'Account currency','Название, код или символ':'Name, code or symbol','Найти валюту':'Find a currency',
+    'Платёж':'Payment','Остаток':'Balance','Валюта банка':'Account currency','Валюта телефона':'Phone currency','Создать валюту':'Create currency','Символ':'Symbol','Дробные суммы':'Fractional amounts','Два знака':'Two decimal places','1 единица ≈':'1 unit ≈','Примерный курс для цен в ролевой, не рыночная котировка.':'Approximate story exchange rate, not a market quote.','Пересчитаются баланс, операции, долги, цены и доходы приложений.':'Balances, transactions, debts, prices and app income will be converted.','Название, код или символ':'Name, code or symbol','Найти валюту':'Find a currency',
     'Ничего не найдено':'Nothing found','Своя валюта':'Custom currency','Название или символ':'Name or symbol','Например, кредиты':'For example, credits',
     'Пересчитать суммы по курсу':'Convert amounts at a chosen rate','Курс':'Exchange rate','Металлы и расчётные единицы':'Metals and accounting units',
     'Числа останутся прежними. Для пересчёта укажи свой курс.':'Amounts stay the same. Enter your own rate to convert them.',
