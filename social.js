@@ -12,7 +12,7 @@ import { parseBirthdayDate, birthdayEvidenceMatches, resolveBirthdayYear } from 
 import { resolvePhoneImageAspect } from './image-aspect.js';
 import { isPhoneAppInstalled, phoneAppForThread } from './state.js';
 import { phonePlatformApp } from './phone-apps.js';
-import { normalizePhoneSpaces, parsePhoneJson } from './phone-text.js';
+import { normalizePhoneSpaces, parsePhoneJson, phoneTextPrompt, normalizePhoneModelResult } from './phone-text.js';
 import { buildPhoneCallContext, buildPhoneConversationContext, loreText } from './call-context.js';
 import { generateRaw, user_avatar, getThumbnailUrl, saveSettingsDebounced, amount_gen } from '../../../../script.js';
 import { beginGeneration, generationPhase, endGeneration } from './phone-generation-status.js';
@@ -1318,8 +1318,6 @@ function removeRepeatedPrefill(text, prefill) {
     return text;
 }
 
-const FIGURE_SPACE_RULE = 'Use FIGURE SPACE (U+2007) between words in generated prose/string values only. Keep JSON separators, keys, names, handles, IDs, numbers and structure unchanged.';
-
 // Structured results are normalized by parsePhoneJson without changing IDs or
 // image URLs. Plain app text is normalized before it reaches its consumer.
 function normalizePhoneResult(text) {
@@ -1327,8 +1325,7 @@ function normalizePhoneResult(text) {
 }
 
 function buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces) {
-    let userPrompt = String(prompt || '').trim();
-    if (useFigureSpaces) userPrompt += `\n\n${FIGURE_SPACE_RULE}`;
+    const userPrompt = phoneTextPrompt(prompt,useFigureSpaces);
     const messages = [{ role: 'user', content: userPrompt }];
     // ВАЖНО: assistant-prefill обязан быть последним сообщением. Любая инструкция
     // после него создаст новый turn и превратит префилл в обычный прошлый ответ.
@@ -1338,8 +1335,7 @@ function buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces) {
 
 // Фолбэк только для путей, которые физически не умеют принимать messages.
 function legacyPrompt(prompt, prefill, usePrefill, useFigureSpaces) {
-    let out = String(prompt || '').trim();
-    if (useFigureSpaces) out += `\n\n${FIGURE_SPACE_RULE}`;
+    let out = phoneTextPrompt(prompt,useFigureSpaces);
     if (usePrefill) {
         out += `\n\nContinue this JSON prefix without repeating it; prefix + continuation must match the requested schema:\n${prefill}`;
     }
@@ -1456,18 +1452,20 @@ async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill =
     // Do not inherit a low social-app limit or a prose/assistant prefill setting.
     maxTokens = storyClock ? resolveClockTokenLimit(SillyTavern.getContext(),profileId,amount_gen) : socialTokenLimit(imageText);
     const usePrefill = !storyClock && !!(st.usePrefill && prefill) && !_noPrefill.has(profileId || '(current)');
-    const useFigureSpaces = !storyClock && !!st.useFigureSpaces;
+    const useFigureSpaces = !!st.useFigureSpaces;
     const messages = buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces);
     const fallbackPrompt = legacyPrompt(prompt, prefill, usePrefill, useFigureSpaces);
 
     const finish = (raw) => {
         checkActivity();
         let out = cleanGenOutput(raw);
-        if (storyClock) return out;
-        if (!usePrefill) return normalizePhoneResult(out);
+        // The switch controls the complete new request/response formatting
+        // cycle. The old compatibility cleanup remains for existing callers.
+        const finishText=text=>useFigureSpaces?normalizePhoneModelResult(text,true):storyClock?text:normalizePhoneResult(text);
+        if (!usePrefill) return finishText(out);
         out = removeCommonPreamble(out);
         out = removeRepeatedPrefill(out, prefill);
-        return normalizePhoneResult(prefill + out);
+        return finishText(prefill + out);
     };
 
     // Путь 1: отдельный профиль подключения (изоляция + вижн)
@@ -1615,8 +1613,8 @@ export async function testSocialProfile() {
     if (!st.socialProfileId) throw new Error('Профиль не выбран (стоит «Текущий API»)');
     const built = profileInfo(st.socialProfileId);
     try {
-        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: 'Reply with exactly: ok' }], socialTokenLimit());
-        const out = String(res.content || '').trim();
+        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: phoneTextPrompt('Reply with exactly: ok',st.useFigureSpaces) }], socialTokenLimit());
+        const out = normalizePhoneModelResult(res.content,st.useFigureSpaces).trim();
         // Наружу — куда РЕАЛЬНО ушёл запрос (видно, что не основное подключение)
         const where = res.info || built?.info || '?';
         if (!out) throw new Error(`Пустой ответ. Запрос уходил: ${where}`);

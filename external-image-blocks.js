@@ -1,3 +1,4 @@
+import { phoneTextPrompt, normalizePhoneSpaces, parsePhoneJson, normalizePhoneModelResult } from './phone-text.js';
 import { requireCompleteImagePrompt } from './image-prompt-completion.js';
 import { extensionNames, extension_settings } from '../../../extensions.js';
 import { getSettings, stripThink } from './state.js';
@@ -50,10 +51,10 @@ async function loadExtBlocksBridge() {
     return bridgePromise;
 }
 
-function imageInstruction(data) {
+function imageInstruction(data,figureSpaces=false) {
     if (!data || typeof data.prompt !== 'string' || !data.prompt.trim()) return null;
     return {
-        prompt: data.prompt.trim(),
+        prompt: (figureSpaces?normalizePhoneSpaces(data.prompt):data.prompt).trim(),
         style: typeof data.style === 'string' ? data.style : '',
         aspectRatio: data.aspect_ratio || data.aspectRatio || null,
         imageSize: data.image_size || data.imageSize || null,
@@ -62,13 +63,13 @@ function imageInstruction(data) {
     };
 }
 
-export async function parseExternalImagePrompt(raw, parser, blockName) {
-    let text = stripThink(String(raw || '')).trim();
+export async function parseExternalImagePrompt(raw, parser, blockName,figureSpaces=false) {
+    let text = normalizePhoneModelResult(stripThink(String(raw || '')),figureSpaces).trim();
     if (!text) throw new Error('Внешний блок вернул пустой промпт.');
     if (typeof parser?.parseImageTags === 'function') {
         const tags = await parser.parseImageTags(text, { forceAll: true });
         if (tags.length > 1) throw new Error('Внешний блок вернул несколько картинок. Для телефона нужна одна.');
-        if (tags.length === 1 && tags[0].prompt?.trim()) return imageInstruction(tags[0]);
+        if (tags.length === 1 && tags[0].prompt?.trim()) return imageInstruction(tags[0],figureSpaces);
     }
     // A block may return JSON inside an img instruction, a legacy IMG tag,
     // or its own XML wrapper. Parse balanced JSON, including escaped quotes.
@@ -85,7 +86,7 @@ export async function parseExternalImagePrompt(raw, parser, blockName) {
             else if (char === '{') depth++;
             else if (char === '}' && --depth === 0) {
                 try {
-                    const instruction = imageInstruction(JSON.parse(text.slice(start, index + 1)));
+                    const instruction = imageInstruction((figureSpaces?parsePhoneJson:JSON.parse)(text.slice(start, index + 1)),figureSpaces);
                     if (instruction) instructions.push(instruction);
                 } catch (_error) { /* Try the next object. */ }
                 start = index;
@@ -103,7 +104,7 @@ export async function parseExternalImagePrompt(raw, parser, blockName) {
     if (closingName && text.startsWith(`<${closingName}`) && text.endsWith(`</${closingName}>`)) {
         text = text.slice(text.indexOf('>') + 1, -(`</${closingName}>`.length)).trim();
     }
-    const instruction = imageInstruction({ prompt: text });
+    const instruction = imageInstruction({ prompt: text },figureSpaces);
     if (!instruction) throw new Error('Внешний блок вернул пустой промпт.');
     return instruction;
 }
@@ -137,6 +138,13 @@ export async function generatePhoneBlockPrompt(post, { imageContext = '', parser
     }
     messages.push({ role: 'user', content: `Create exactly one image instruction in the configured block’s format; no commentary. Use the requested photo, not another roleplay moment. Describe visible subjects only; captions and app names are context, not text/UI to draw unless explicitly requested.\nApp: ${post.kind || 'ig'}; photographer: ${post.author || ''}\nBehind camera: ${post._behindCamera ? post._cameraName || post.author || 'author' : 'unspecified'}\n${post.mms ? 'MMS: the user is the recipient, outside the frame unless explicitly pictured.\n' : ''}Requested photo:\n${scene}\nFraming: ${post.framing || ''}\n${imageContext ? 'Relevant appearance/preset details (only for pictured subjects):\n' + imageContext : ''}` });
     messages = await MacroService.checkAllMacros(messages);
+    // Capture the switch for this entire request; leave other ExtBlocks runs alone.
+    const figureSpaces=!!getSettings().useFigureSpaces;
+    if(figureSpaces){
+        const last=messages.findLastIndex(message=>message.role==='user'&&typeof message.content==='string');
+        if(last>=0)messages[last]={...messages[last],content:phoneTextPrompt(messages[last].content,true)};
+        else messages.push({role:'user',content:phoneTextPrompt('',true)});
+    }
     if (signal?.aborted) throw new DOMException('Генерация остановлена', 'AbortError');
     const presetName = block.api_preset || extension_settings.ExtBlocks.active_api_preset;
     const preset = ApiService.getApiPreset(presetName);
@@ -152,5 +160,5 @@ export async function generatePhoneBlockPrompt(post, { imageContext = '', parser
     finally { signal?.removeEventListener('abort', abort); }
     if (signal?.aborted) throw new DOMException('Генерация остановлена', 'AbortError');
     requireCompleteImagePrompt(data);
-    return await parseExternalImagePrompt(ApiService.extractMessageFromData(data, preset), parser, block.name);
+    return await parseExternalImagePrompt(ApiService.extractMessageFromData(data, preset), parser, block.name,figureSpaces);
 }

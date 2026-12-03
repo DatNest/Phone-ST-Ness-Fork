@@ -18,6 +18,35 @@ export function parsePhoneJson(raw) {
         ? normalizePhoneSpaces(value) : value);
 }
 
+
+export const FIGURE_SPACE_RULE = `<additional_formatting>
+- Use FIGURE SPACE (U+2007) between words instead of the normal space (U+0020).
+- Also use FIGURE SPACE (U+2007) after punctuation where a space would normally appear.
+- Do not mix normal spaces with FIGURE SPACE; all word separation must use FIGURE SPACE (U+2007) only.
+</additional_formatting>`;
+
+// A formatting instruction for generated human-readable text, never a rewrite
+// of the existing roleplay, prompt data, URLs or the transport envelope.
+export function phoneTextPrompt(prompt, enabled=false) {
+    const text=String(prompt??'').trim();
+    if(!enabled)return text;
+    return text+'\n\n'+FIGURE_SPACE_RULE+'\nKeep JSON syntax, keys, canonical names, identifiers, URLs, paths, numbers, delimiters and machine-readable formats valid and unchanged.';
+}
+
+// Normalize complete JSON with the existing schema-aware parser. Preserve
+// opaque fields. Partial/wrapped JSON is handled by the tolerant app parsers.
+export function normalizePhoneModelResult(raw, enabled=false) {
+    const text=String(raw??'');
+    if(!enabled)return text;
+    const candidate=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+    if(/^[\[{]/.test(candidate)){
+        try{return JSON.stringify(parsePhoneJson(candidate));}
+        catch{if(/^[{]|^\[\s*(?:[{\x22\d]|true|false|null)/.test(candidate))return text;}
+    }
+    if(/[{\[]\s*["{]/.test(candidate))return text;
+    return normalizePhoneSpaces(text);
+}
+
 // Also cover content saved before normalization was introduced. Only text nodes
 // are changed: app state, message tags, attributes and input drafts stay intact.
 export function normalizePhoneTextNodes(root) {
