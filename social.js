@@ -1382,23 +1382,26 @@ async function socialGen(prompt, options = {}) {
     const owner=getMeta(), label=options.imageText?'image':options.app||'phone';
     const id=options.storyClock?null:beginGeneration(owner,label);
     let error=null;
+    const requestState={expired:false};
+    const timeoutMs=Math.min(PHONE_LLM_DEADLINE_MS,Math.max(1,Number(options.timeoutMs)||PHONE_LLM_DEADLINE_MS));
     try {
         if(id)generationPhase(owner,id,'wait');
-        const result=await withDeadline(socialGenCore(prompt, {...options, requestOwner:owner}), PHONE_LLM_DEADLINE_MS, 'Генерация телефона');
+        const result=await withDeadline(socialGenCore(prompt, {...options, requestOwner:owner,requestState}), timeoutMs, 'Генерация телефона');
         if(!String(result??'').trim())throw new Error('Модель вернула пустой ответ.');
         return result;
     } catch (err) {
         error=err;
+        requestState.expired=true;
         if (err?.name === 'PhoneRequestTimeout') logFail('тайм-аут генерации', String(err.message));
         throw err;
     } finally {if(id)endGeneration(owner,id,error);}
 }
 
-async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill = '', app = null, storyClock = false, signal = null, calendarTask = false, imageText = false, requestOwner = getMeta() } = {}) {
+async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill = '', app = null, storyClock = false, signal = null, calendarTask = false, imageText = false, requestOwner = getMeta(),requestState={expired:false} } = {}) {
     const st = getSettings();
     const activityVersion = st.phoneActivityVersion;
     const checkActivity = () => {
-        if (getMeta()===requestOwner && (storyClock ? !signal?.aborted : calendarTask&&app==='calendar' ? !signal?.aborted&&getSettings().isEnabled!==false&&activityVersion===getSettings().phoneActivityVersion&&isPhoneAppInstalled(app) : phoneActivityAllowed(activityVersion) && (!app || isPhoneAppInstalled(app)))) return;
+        if (!requestState.expired && getMeta()===requestOwner && (storyClock ? !signal?.aborted : calendarTask&&app==='calendar' ? !signal?.aborted&&getSettings().isEnabled!==false&&activityVersion===getSettings().phoneActivityVersion&&isPhoneAppInstalled(app) : phoneActivityAllowed(activityVersion) && (!app || isPhoneAppInstalled(app)))) return;
         const error = new Error('Активность телефона отменена или приложение удалено.');
         error.name = 'AbortError';
         throw error;
@@ -1491,6 +1494,7 @@ async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill =
         checkActivity();
         const vis = await currentApiVision(messages, image, maxTokens, checkActivity);
         if (vis !== null) return finish(vis);
+        if(imageText)throw new Error('Текущий API не смог прочитать изображение. Проверь vision-профиль.');
         console.warn('[GlassPhone] vision: прямой канал не сработал — запрос уйдёт БЕЗ фото');
     }
 
@@ -1609,7 +1613,7 @@ export async function describeImage(image) {
         if (imageTextConnection(getSettings()).profileId) {
             raw = await socialGen(task, { image, imageText: true });
         } else {
-            raw = await currentApiVision(task, image, socialTokenLimit(true)) || '';
+            raw = await socialGen(task,{image,imageText:true});
         }
         // Полный текст: сколько описал — столько и в пост (абзацы схлопываются
         // в одну строку, чтобы не рвать разметку сообщения)
@@ -1705,11 +1709,11 @@ function parseJsonObject(raw) {
 // При некорректном JSON повторяем запрос один раз с тем же настроенным
 // бюджетом. Не превышаем ручной лимит или лимит пресета.
 async function socialGenArray(prompt, opts = {}) {
-    return await withDeadline(socialGenArrayCore(prompt, opts), 150_000, 'Обновление ленты');
+    return await socialGenArrayCore(prompt, opts);
 }
 
 async function socialGenArrayCore(prompt, opts = {}) {
-    const owner=getMeta(),id=beginGeneration(owner,opts.app||'phone');
+    const owner=getMeta(),id=beginGeneration(owner,opts.app||'phone'),deadline=Date.now()+150_000;
     let error=null;
     try{
         generationPhase(owner,id,'wait');
@@ -1717,7 +1721,10 @@ async function socialGenArrayCore(prompt, opts = {}) {
         if(Array.isArray(array))return array;
         generationPhase(owner,id,'retry');
         logReq('повтор (не удалось прочитать JSON)', `max ${socialTokenLimit()}`);
-        const retry=parseJsonArray(await socialGen(prompt,opts));
+        if(getMeta()!==owner)throw Object.assign(new Error('Чат изменился'),{name:'AbortError'});
+        const remaining=deadline-Date.now();
+        if(remaining<=0)throw new Error('Время ожидания ответа истекло.');
+        const retry=parseJsonArray(await socialGen(prompt,{...opts,timeoutMs:remaining}));
         if(!Array.isArray(retry))throw new Error('Модель дважды вернула ответ в неверном формате JSON. Проверь лимит токенов и журнал запросов.');
         return retry;
     }catch(err){error=err;throw err;}finally{endGeneration(owner,id,error);}
