@@ -18,7 +18,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.31';
+export const GP_VERSION = '2.60.0-ness.32';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -741,11 +741,11 @@ export function saveRpMarkerSettings(patch){
  invalidateChatCache();
  return scope;
 }
-export function syncMarkedRoleplaySms({force=false}={}){
+export function syncMarkedRoleplaySms({force=false,limit=2}={}){
     const settings=getSettings(),cfg=smsMarkerConfig(getRpMarkerSettings().rpSmsMarkers);
     if(!cfg.enabled||!isPhoneAppInstalled('list')||settings.quietMode)return 0;
     const chat=SillyTavern.getContext()?.chat||[],external=settings.externalBlocks!==false;
-    const {count,picked}=recentSmsPosts(chat,m=>isAppJournal(m)||isPhoneOnlyClockMessage(m));
+    const {count,picked}=recentSmsPosts(chat,m=>isAppJournal(m)||isPhoneOnlyClockMessage(m),force?limit:2);
     if(!force&&count%cfg.every!==0)return 0;
     try{compileSmsTemplate(cfg.template);}catch{return 0;}
     let changed=0;

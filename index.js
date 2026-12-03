@@ -1,11 +1,11 @@
 import { isPhoneOnlyClockMessage } from './story-clock-guard.js';
 import { registerPhoneSettings } from './phone-settings.js';
 import { clockPostCount } from './story-clock-sync.js';
-import { smsMarkerConfig,compileSmsTemplate,markedSmsSnapshot,recentSmsPosts } from './rp-sms-markers.js';
+import { smsMarkerConfig,compileSmsTemplate,buildMarkedSmsSnapshot,recentSmsPosts,defaultSmsMarkers } from './rp-sms-markers.js';
 import { normalizePhoneTokenLimit } from './clock-token-limit.js';
 
 import { eventSource, event_types, saveSettingsDebounced, saveChatConditional } from '../../../../script.js';
-import { getSettings, getMeta, saveMeta, GP_VERSION, invalidateChatCache, invalidateStoryClockCache, getRpDateTime, factoryReset, wipePhoneTraces, captureRoleplayOutgoing, syncMarkedRoleplaySms, isAppJournal, setPhoneQuietMode, getRpMarkerSettings, rpMarkersShared, setRpMarkersShared, saveRpMarkerSettings } from './state.js';
+import { getSettings, getMeta, saveMeta, GP_VERSION, invalidateChatCache, invalidateStoryClockCache, getRpDateTime, factoryReset, wipePhoneTraces, captureRoleplayOutgoing, syncMarkedRoleplaySms, isAppJournal, setPhoneQuietMode, getRpMarkerSettings, rpMarkersShared, setRpMarkersShared, saveRpMarkerSettings, isPhoneAppInstalled } from './state.js';
 import { updatePhoneInjection } from './prompts.js';
 import { syncPhoneStoryClock, cancelStoryClockSync, refreshStoryClockStatus, initUI, checkNewIncoming, resetIncomingCounters, updateFabBadge, render, isPhoneOpen, closePhone, applySkin, applyWallpaper, applyChatHiding, toast, notifyBankReminders, notifyDeliveries, deliverScamSms } from './ui.js';
 import { harvestSocialTags, setUserHandle, getUserHandle, listIigProfiles, listIigStyles, listImageBuckets, currentExtModel, stripFakeJournal } from './social.js';
@@ -82,12 +82,18 @@ function setupSettingsPanel() {
                     </div>
                     <small>ИИ ищет естественный повод в прямых и косвенных событиях RP, но может решить никому не писать. Только существующие контакты с установленной связью; без звука и без инструкций в основной чат. Переключатель «Приостановить входящие» отключает инициативу.</small>
                 </div>
+            </div>
+        </details>
+        <details class="gp-settings-group gp-rp-marker-group">
+            <summary><i class="fa-solid fa-code"></i><span><b>Метки ролевой</b><small id="gp-marker-summary">Дата, время и SMS</small></span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
+            <div class="gp-settings-group-body gp-settings-grid">
                 <div class="gp-settings-wide gp-marker-scope">
-                    <div class="gp-marker-scope-heading"><i class="fa-solid fa-link" aria-hidden="true"></i><b>Метки ролевой</b></div>
                     <label class="gp-marker-scope-switch"><input type="checkbox" id="gp-set-marker-shared"><span>Общие метки для всех чатов</span></label>
                     <small id="gp-marker-scope-hint" aria-live="polite"></small>
                 </div>
-                <div class="gp-settings-wide gp-story-clock-settings">
+                <details class="gp-settings-wide gp-marker-section">
+                    <summary><i class="fa-solid fa-clock"></i><span>Дата и время</span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
+                    <div class="gp-marker-section-body">
                     <label class="gp-settings-field gp-settings-wide"><span>Откуда брать дату и время</span><select id="gp-set-clock-mode" class="text_pole"><option value="markers">Из меток в RP (без ИИ)</option><option value="ai">ИИ / HUD (старый режим)</option></select></label>
                     <div id="gp-clock-markers-fields" class="gp-settings-field gp-settings-wide" style="gap:8px">
                         <small>Читаются только два последних ролевых поста, сначала последний. Метки — точные фрагменты исходного текста, включая HTML. Время и дата ищутся отдельно; слова вроде «поздняя ночь» игнорируются. При отсутствии значения показывается прочерк, без запроса к модели.</small>
@@ -102,18 +108,31 @@ function setupSettingsPanel() {
                         <label class="gp-settings-field gp-settings-wide"><span>Сколько последних RP-постов читать</span><input id="gp-set-clock-post-count" type="number" class="text_pole gp-settings-number" min="1" max="50" step="1" value="${clockPostCount(s.storyClockPostCount)}"><small>Лимит ответа — из пресета подключения.</small></label>
                     </div>
                     <div class="gp-settings-control-row"><button type="button" class="menu_button" id="gp-set-story-clock-refresh"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Обновить время и дату</button></div>
-                    <small id="gp-story-clock-status" class="gp-settings-wide" aria-live="polite"></small>
-                </div>
-                <details class="gp-settings-wide gp-story-clock-settings"><summary>SMS из меток в RP</summary>
-                    <label class="gp-settings-field"><span><input type="checkbox" id="gp-set-sms-marker-enabled"> Читать оформленные сообщения без ИИ</span></label>
+                    <small id="gp-story-clock-status" class="gp-settings-wide gp-marker-result" aria-live="polite"></small>
+                    </div>
+                </details>
+                <details class="gp-settings-wide gp-marker-section">
+                    <summary><i class="fa-solid fa-comment-dots"></i><span>SMS из постов</span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
+                    <div class="gp-marker-section-body">
+                    <label class="gp-marker-scope-switch"><input type="checkbox" id="gp-set-sms-marker-enabled"><span>Читать оформленные сообщения без ИИ</span></label>
                     <label class="gp-settings-field"><span>Проверять</span><select id="gp-set-sms-marker-every" class="text_pole"><option value="1">После каждого RP-поста</option><option value="2">После каждого второго RP-поста</option></select></label>
-                    <small>Читаются последние два RP-поста и при каждом открытии телефона. Старые распознанные сообщения сохраняются. Метки должны обозначать переписку именно на телефоне персоны, не чужой чат.</small>
+                    <small>Автоматически проверяются два последних RP-поста, также при открытии телефона.</small>
+                    <button type="button" class="menu_button" id="gp-set-sms-marker-preset"><i class="fa-solid fa-wand-magic-sparkles"></i> Формат Markdown-цитаты</button>
                     <label class="gp-settings-field"><span>Начало блока</span><input id="gp-set-sms-marker-start" class="text_pole" maxlength="512" spellcheck="false"></label>
                     <label class="gp-settings-field"><span>Конец блока</span><input id="gp-set-sms-marker-end" class="text_pole" maxlength="512" spellcheck="false"></label>
                     <label class="gp-settings-field"><span>Шаблон сообщения</span><input id="gp-set-sms-marker-template" class="text_pole" maxlength="512" spellcheck="false"><small>{time} — время, {name} — отправитель, {text} — содержимое, {to} — адресат, {date} — дата (необязательно). Поддерживаются Markdown, HTML, буквальные метки и \\n.</small></label>
-                    <small>Пример: &gt; ***18:10 | ААНГ:*** [Фото: кружка на столе]. Фото становится вложением с кнопкой генерации.</small>
-                    <button type="button" class="menu_button" id="gp-set-sms-marker-test">Проверить и прочитать последние посты</button><small id="gp-sms-marker-status" aria-live="polite"></small>
+                    <div class="gp-marker-example"><small>Пример исходного текста</small><code>&gt; ***18:10 | ААНГ:*** [Фото: кружка на столе]</code><small>Фото станет вложением с кнопкой генерации.</small></div>
+                    <label class="gp-settings-field"><span>Ручная проверка</span><select id="gp-set-sms-marker-range" class="text_pole"><option value="2">Последние 2 RP-поста</option><option value="10">Последние 10 RP-постов</option><option value="30">Последние 30 RP-постов</option></select></label>
+                    <button type="button" class="menu_button" id="gp-set-sms-marker-test"><i class="fa-solid fa-magnifying-glass"></i> Проверить и прочитать</button>
+                    <div id="gp-sms-marker-status" class="gp-marker-result" aria-live="polite"></div>
+                    <div id="gp-sms-marker-preview" class="gp-marker-preview" hidden></div>
+                    </div>
                 </details>
+            </div>
+        </details>
+        <details class="gp-settings-group">
+            <summary><i class="fa-solid fa-address-book"></i><span><b>Переписка и соцсети</b><small>Ник, анонимка и SMS</small></span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
+            <div class="gp-settings-group-body gp-settings-grid">
                 <label class="gp-settings-field"><span>Твой ник (@)</span><input type="text" id="gp-set-handle" class="text_pole" maxlength="21" placeholder="авто из имени"></label>
                 <label class="gp-settings-field"><span>Узнать автора анонимки</span><input type="number" id="gp-set-anonprice" class="text_pole gp-settings-number" min="0" step="100" value="${Number(s.anonRevealPrice) || 2500}"><small>цена первого имени, дальше растёт</small></label>
                 <div class="gp-settings-checks gp-settings-wide">
@@ -597,11 +616,13 @@ function setupSettingsPanel() {
     refreshRpMarkerForm=()=>{
         const profile=getRpMarkerSettings(),shared=rpMarkersShared(),cfg=smsMarkerConfig(profile.rpSmsMarkers);
         $('#gp-set-marker-shared').prop('checked',shared);
-        $('#gp-marker-scope-hint').text(shared?'Дата, время и SMS используют единый профиль. Изменения действуют во всех чатах с общими метками.':'Дата, время и SMS настроены только для этого чата. Общий профиль не изменится.');
+        $('#gp-marker-scope-hint').text(shared?'Изменения действуют во всех подключённых чатах.':'Изменения сохраняются только в этом чате.');
+        $('#gp-marker-summary').text(shared?'Общие · дата, время и SMS':'Этот чат · дата, время и SMS');
         for(const [id,key] of Object.entries(clockMarkerFields))$('#'+id).val(profile[key]);
         $('#gp-set-sms-marker-enabled').prop('checked',cfg.enabled);
         for(const [key,id] of Object.entries(markerFields))$('#'+id).val(cfg[key]);
         $('#gp-sms-marker-status').text('');
+        $('#gp-sms-marker-preview').empty().prop('hidden',true);
     };
     refreshRpMarkerForm();
     $('#gp-set-marker-shared').on('change',function(){
@@ -610,19 +631,30 @@ function setupSettingsPanel() {
     });
     const saveSmsMarkerConfig=({scan=false}={})=>{
         const cfg=smsMarkerConfig({enabled:$('#gp-set-sms-marker-enabled').prop('checked'),...Object.fromEntries(Object.entries(markerFields).map(([key,id])=>[key,$('#'+id).val()]))});
-        const status=$('#gp-sms-marker-status');
-        try{compileSmsTemplate(cfg.template);if(!cfg.start||!cfg.end||cfg.start===cfg.end)throw Error('Укажи разные непустые границы блока.');
+        const status=$('#gp-sms-marker-status'),preview=$('#gp-sms-marker-preview').empty().prop('hidden',true);
+        try{compileSmsTemplate(cfg.template);if(!cfg.start.trim()||!cfg.end.trim()||cfg.start===cfg.end)throw Error('Укажи разные непустые границы блока.');
             saveRpMarkerSettings({rpSmsMarkers:cfg});
             if(!scan){status.text('Метки сохранены.');return;}
-            const n=syncMarkedRoleplaySms({force:true});if(n)saveChatConditional().catch(console.warn);
-            invalidateChatCache();checkNewIncoming({silent:true});if(isPhoneOpen())render();
-            const {picked}=recentSmsPosts(SillyTavern.getContext()?.chat||[],m=>isPhoneOnlyClockMessage(m)||isAppJournal(m));
-            const found=picked.flatMap(({message})=>markedSmsSnapshot(message,getSettings().externalBlocks!==false)?.rows||[]);
-            status.text(!cfg.enabled?'Чтение меток выключено.':getSettings().quietMode?'Метки сохранены. Входящие приостановлены.':'Найдено сообщений: '+found.length+' · вложений: '+found.filter(r=>r.photoDesc).length);
+            const limit=Number($('#gp-set-sms-marker-range').val())||2;
+            const {picked}=recentSmsPosts(SillyTavern.getContext()?.chat||[],m=>isPhoneOnlyClockMessage(m)||isAppJournal(m),limit);
+            const snapshots=picked.map(({message})=>buildMarkedSmsSnapshot(message,cfg,getSettings().externalBlocks!==false));
+            const found=snapshots.flatMap(s=>s.rows),matches=snapshots.reduce((n,s)=>n+(s.diagnostic?.matched||0),0),blocks=snapshots.reduce((n,s)=>n+(s.diagnostic?.blocks||0),0);
+            const allowed=cfg.enabled&&!getSettings().quietMode&&isPhoneAppInstalled('list');
+            if(allowed){const n=syncMarkedRoleplaySms({force:true,limit});if(n)saveChatConditional().catch(console.warn);
+                invalidateChatCache();checkNewIncoming({silent:true});}
+            const reason=!cfg.enabled?' · Только проверка: чтение выключено.':getSettings().quietMode?' · Входящие приостановлены.':!isPhoneAppInstalled('list')?' · Приложение SMS отключено.':'';
+            status.text('Проверено постов: '+picked.length+' · Найдено сообщений: '+matches+' · Вложений: '+found.filter(r=>r.photoDesc).length+reason+(!matches?(blocks?' Границы найдены, но заголовки не совпали с шаблоном.':' В выбранных постах не найдены границы SMS.'): ''));
+            for(const row of found.slice(-8)){const item=$('<div>').addClass('gp-marker-preview-row');item.append($('<b>').text(row.time+' · '+row.name+(row.to?' → '+row.to:'')),$('<small>').text(row.photoDesc?'Фото: '+row.photoDesc+(row.text?' · '+row.text:''):row.text));preview.append(item);}
+            preview.prop('hidden',!found.length);
         }catch(e){status.text(String(e.message||e));}
     };
     $('#gp-set-sms-marker-enabled,#gp-set-sms-marker-every,#gp-set-sms-marker-start,#gp-set-sms-marker-end,#gp-set-sms-marker-template').on('change',()=>saveSmsMarkerConfig());
     $('#gp-set-sms-marker-test').on('click',()=>saveSmsMarkerConfig({scan:true}));
+    $('#gp-set-sms-marker-preset').on('click',()=>{
+        for(const key of ['start','end','template'])$('#'+markerFields[key]).val(defaultSmsMarkers[key]);
+        $('#gp-set-sms-marker-enabled').prop('checked',true);
+        saveSmsMarkerConfig({scan:true});
+    });
     $('#gp-set-clock-post-count').on('change',function(){
         const count=clockPostCount(this.value);
         this.value=String(count);

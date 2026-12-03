@@ -34,3 +34,24 @@ test('marked photos merge with explicit tags and retain time, images, and hide s
  assert.equal(mergeMarkedSmsEntries([explicit,{...mark,rpMarkerHidden:true}],normalize).length,0);
  assert.equal(mergeMarkedSmsEntries([mark,{...mark,eventId:'2:101'}],normalize).length,2);
 });
+
+test('figure spaces, CRLF, escaped quotes, optional Markdown and wrapped sender are accepted',()=>{
+ const raw='Narration\r\n> \u2007***18:10\u2007|\u2007ААНГ:*** [Фото: глиняная кружка]\r\n&gt; ***18:10 |\r\nААНГ:*** Докладываю: выжил.\r\nNarration';
+ for(const start of ['>','> ***','>\u2007***']){
+  const rows=parseMarkedSms(raw,{...defaultSmsMarkers,start});
+  assert.equal(rows.length,2);assert.equal(rows[0].name,'ААНГ');assert.equal(rows[0].photoDesc,'глиняная кружка');assert.equal(rows[1].text,'Докладываю: выжил.');
+ }
+});
+test('rendered HTML quote mirror can contain multiple messages',()=>{
+ const raw='<blockquote><p><strong>18:10 | ААНГ:</strong> [Фото: кружка]</p><p><b>18:10 | ААНГ:</b> Выжил.</p></blockquote><p>18:11 | Кто-то: Не SMS.</p>';
+ const rows=parseMarkedSms(raw,defaultSmsMarkers);assert.equal(rows.length,2);assert.equal(rows[1].text,'Выжил.');
+});
+test('zero-result old snapshot is reparsed; old imported rows are retained after format change',()=>{
+ const m={mes:'> 18:10 | Аанг: Привет'};
+ const first=buildMarkedSmsSnapshot(m,defaultSmsMarkers);m.extra={glassphoneMarkedSms:{...first,revision:1,rows:[]}};
+ assert.equal(buildMarkedSmsSnapshot(m,defaultSmsMarkers).rows.length,1);
+ m.extra.glassphoneMarkedSms=first;
+ const different=buildMarkedSmsSnapshot(m,{...defaultSmsMarkers,start:'<sms>',end:'</sms>'});
+ assert.equal(different.diagnostic.matched,0);assert.equal(different.rows.length,1);
+});
+test('manual scan range extends only explicit request',()=>{const chat=Array.from({length:40},(_,i)=>({mes:'post '+i}));assert.equal(recentSmsPosts(chat).picked.length,2);assert.equal(recentSmsPosts(chat,()=>false,30).picked.length,30);});
