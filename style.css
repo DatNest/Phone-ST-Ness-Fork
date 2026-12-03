@@ -5886,3 +5886,11 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-generation-status.is-error{pointer-events:auto}
 #gp-phone .gp-generation-status.is-error>i{color:var(--gp-red,#ec7e86)}
 #gp-phone .gp-generation-status button{flex:none;border:0;background:transparent;color:inherit;font-size:23px;padding:2px 6px;cursor:pointer;pointer-events:auto}
+
+/* Per-picture opt-in wardrobe control; no new global switch. */
+#gp-phone .gp-image-outfit-choice{display:flex;align-items:center;gap:7px;line-height:1.35;font-size:12px;font-weight:500;cursor:pointer;margin:0;text-align:left;color:inherit}
+#gp-phone .gp-image-outfit-choice input{width:15px;height:15px;margin:0;flex:none;accent-color:var(--gp-accent-a)}
+#gp-phone .gp-ig-outfit{max-width:95%;border-radius:11px;padding:7px 10px;background:var(--gp-bg,#202332);color:var(--gp-text);border:1px solid var(--gp-border-soft);box-sizing:border-box}
+#gp-phone .gp-ig-img-has>.gp-ig-outfit{position:absolute;bottom:9px;left:9px;z-index:2;max-width:calc(100% - 18px);box-shadow:0 2px 8px #0003}
+#gp-phone .gp-image-outfit-note{color:var(--gp-text-dim);font-size:11px;line-height:1.4;padding:0 3px 6px}
+#gp-phone .gp-image-repeat-actions>.gp-image-outfit-choice{padding:10px;border:1px solid var(--gp-border-soft);border-radius:12px;background:var(--gp-glass)}

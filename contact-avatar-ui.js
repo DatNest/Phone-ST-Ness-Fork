@@ -1,10 +1,11 @@
 import { getMeta } from './state.js';
+import { phoneOutfitAvailable, outfitCheckboxHtml } from './phone-image-actions.js';
 import { generateContactAvatar, cancelImageGen } from './social.js';
 import { bankIcon } from './bank-icons.js';
 import { lang } from './i18n.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 export function contactAvatarGeneratorHtml(){
-    return `<div class="gp-contact-avatar-tools"><button type="button" data-avatar-toggle title="${L('Сгенерировать аватарку','Generate avatar')}" aria-label="${L('Сгенерировать аватарку','Generate avatar')}">${bankIcon('Sparkles')}</button><div class="gp-contact-avatar-generator" hidden><textarea data-avatar-description rows="2" maxlength="1400" placeholder="${L('Внешность или пожелания · можно оставить пустым','Appearance or preferences · optional')}"></textarea><div><button type="button" data-avatar-generate>${bankIcon('Sparkles')}<span>${L('Сгенерировать','Generate')}</span></button><button type="button" data-avatar-cancel hidden>${L('Отменить','Cancel')}</button></div><small data-avatar-status role="status"></small></div></div>`;
+    return `<div class="gp-contact-avatar-tools"><button type="button" data-avatar-toggle title="${L('Сгенерировать аватарку','Generate avatar')}" aria-label="${L('Сгенерировать аватарку','Generate avatar')}">${bankIcon('Sparkles')}</button><div class="gp-contact-avatar-generator" hidden><textarea data-avatar-description rows="2" maxlength="1400" placeholder="${L('Внешность или пожелания · можно оставить пустым','Appearance or preferences · optional')}"></textarea>${phoneOutfitAvailable()?outfitCheckboxHtml():''}<div><button type="button" data-avatar-generate>${bankIcon('Sparkles')}<span>${L('Сгенерировать','Generate')}</span></button><button type="button" data-avatar-cancel hidden>${L('Отменить','Cancel')}</button></div><small data-avatar-status role="status"></small></div></div>`;
 }
 export function bindContactAvatarGenerator(host,{contact,onGenerated,onBusy=()=>{},toast}){
     const owner=getMeta(),panel=host.querySelector('.gp-contact-avatar-generator'),toggle=host.querySelector('[data-avatar-toggle]'),generate=host.querySelector('[data-avatar-generate]'),cancel=host.querySelector('[data-avatar-cancel]'),input=host.querySelector('[data-avatar-description]'),status=host.querySelector('[data-avatar-status]');
@@ -18,7 +19,7 @@ export function bindContactAvatarGenerator(host,{contact,onGenerated,onBusy=()=>
         const job={key:'contact-avatar:'+Date.now()+':'+Math.random().toString(36).slice(2),cancelled:false};active=job;busy(true);
         const current=()=>active===job&&!job.cancelled&&host.isConnected&&getMeta()===owner;
         try{
-            const result=await generateContactAvatar({...target,description:input.value.trim()},{cancelKey:job.key,onStatus:text=>{if(current())status.textContent=text;},isCurrent:current});
+            const result=await generateContactAvatar({...target,description:input.value.trim()},{useLatestOutfit:panel.querySelector('[data-phone-outfit]')?.checked===true,cancelKey:job.key,onStatus:text=>{if(current())status.textContent=text;},isCurrent:current});
             if(current()){await onGenerated(result);status.textContent=L('Аватарка готова','Avatar is ready');}
         }catch(error){if(current()){status.textContent=String(error?.message||error);if(error?.name!=='ImageGenCancelled')toast(status.textContent,'fa-circle-exclamation');}}
         finally{if(active===job){active=null;if(host.isConnected)busy(false);}}

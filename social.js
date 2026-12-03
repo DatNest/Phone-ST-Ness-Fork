@@ -3018,7 +3018,7 @@ export function randomizeCommenterAvatar(comment, kind = 'portrait') {
 }
 
 // Prepare a stable appearance once; later pictures reuse it without another text call.
-export async function generateContactAvatar(contact,{onStatus=null,cancelKey=null,isCurrent=()=>true}={}){
+export async function generateContactAvatar(contact,{onStatus=null,cancelKey=null,isCurrent=()=>true,useLatestOutfit=false}={}){
     const owner=getMeta(),key=resolveContactKey(contact.key||contact.name),name=contact.originalName||contactOriginalName(key,contact.name);
     const current=()=>getMeta()===owner&&isCurrent();
     if(!name||!current())throw new ImageGenCancelled();
@@ -3038,7 +3038,7 @@ Return JSON only, both fields in English: {"appearance":"stable visible appearan
     if(!current())throw new ImageGenCancelled();
     const appearance=String(result?.appearance||'').trim().slice(0,1800),tagList=String(result?.tags||'').split(',').map(value=>value.trim().toLowerCase()).filter(value=>value&&/^[a-z0-9_ ().:+\-/]+$/i.test(value)),tags=[...new Set(tagList)].join(', ').slice(0,1800);
     if(!appearance||tagList.length<3)throw new Error('Не удалось составить внешность и теги контакта. Можно повторить.');
-    const image=await generatePostImage({kind:'avatar',ak:'contact:'+key,author:name,contactAvatarKey:key,contactAppearance:{appearance,tags},preparedImageTags:tags,imgDesc:name+': '+appearance,framing:'portrait, head and shoulders, one person, looking at viewer, simple background, no text, no watermark',aspect:'1:1'},onStatus,cancelKey);
+    const image=await generatePostImage({kind:'avatar',ak:'contact:'+key,author:name,contactAvatarKey:key,contactAppearance:{appearance,tags},preparedImageTags:tags,imgDesc:name+': '+appearance,framing:'portrait, head and shoulders, one person, looking at viewer, simple background, no text, no watermark',aspect:'1:1'},onStatus,cancelKey,{useLatestOutfit});
     if(!current())throw new ImageGenCancelled();
     return {image,appearance,tags};
 }
@@ -3551,6 +3551,12 @@ async function _generatePostImage(post, onStatus = null, signal = null, cancelKe
         requestSettings.overrideImageSize = false;
     }
     const genOptions = { providerSettings: requestSettings };
+    if(options.useLatestOutfit===true&&requestSettings.spiConnect===true&&!isShop){
+        if(requestSettings.spiWardrobe!==true)throw new Error('Обнови SP Imagen для чтения одежды из RP-постов.');
+        genOptions.useLatestOutfit=true;
+        genOptions.wardrobeScene=String(post.imgDesc||'');
+        genOptions.wardrobeSubjects=[...new Set([userInFrame?getUserName():'',!post._behindCamera&&!anonymous?post.author:'',...contactSubjects.map(item=>item.name)].filter(Boolean))];
+    }
     if(contactSubjects.length){
         genOptions.referencePolicy='contacts';genOptions.includeReferencePromptBlocks=false;
         if(contactRefsSupported)genOptions.phoneContactReferences=contactSubjects.filter(item=>item.src).map(item=>({name:item.name,imagePath:item.src,description:item.appearance||'Preserve this person’s face and identity; clothing and pose follow the requested scene.'}));

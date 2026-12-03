@@ -33,7 +33,7 @@ import { openPhoneSharePicker } from './share-sheet.js';
 import { shopImagePost } from './shop-image.js';
 import { shopPayerButton, openShopPayerPicker } from './shop-payer.js';
 import { bankEvent } from './bank-protocol.js';
-import { chooseImageRepeat } from './phone-image-actions.js';
+import { chooseImageRepeat, phoneOutfitAvailable, outfitCheckboxHtml } from './phone-image-actions.js';
 import { messageForward, messageForwardHtml, forwardMessageSnapshot } from './message-forward.js';
 import { bindMessageForwarding } from './message-forward-ui.js';
 
@@ -127,14 +127,15 @@ let _smsDraftVoice = false;     // режим голосового: текст �
 const _drafts = new Map();
 let _lastFocusKey = null;       // автофокус — только при смене экрана
 
-async function generatePostImage(post, onStatus = null, cancelKey = null) {
+async function generatePostImage(post, onStatus = null, cancelKey = null, selection = undefined, onOutfitChoice = null) {
     const owner = getMeta();
     const phoneApp = currentScreen==='thread'?phoneAppForThread(currentThreadKey):phoneAppId(currentScreen);
     const options = await chooseImageRepeat(post, cancelKey, document.getElementById('gp-screen'),
-        currentScreen === 'thread' ? 'thread:' + currentThreadKey : currentScreen);
+        currentScreen === 'thread' ? 'thread:' + currentThreadKey : currentScreen, selection);
     if (getMeta() !== owner) { const error = new Error('Генерация отменена'); error.name = 'ImageGenCancelled'; throw error; }
     // The generator saves the result on this exact object in chat metadata.
     // Routing belongs to the request options; copying the post loses the image.
+    onOutfitChoice?.(options.useLatestOutfit===true);
     return requestPostImage(post, onStatus, cancelKey, {...options, phoneApp});
 }
 
@@ -3113,6 +3114,7 @@ function stopGenBtn(key) {
     return `<button class="gp-gen-stop" data-genstop="${esc(key)}" title="Остановить генерацию" aria-label="Остановить">${ic('fa-xmark')}</button>`;
 }
 
+function imageOutfitHtml(p){return phoneOutfitAvailable()?'<div class="gp-ig-outfit" data-outfit-post="'+esc(p.id)+'">'+outfitCheckboxHtml(p.useLatestOutfit===true)+'</div>':'';}
 function igImageHtml(p) {
     if (p.image) {
         const busy = _imgGenBusy.has(p.id);
@@ -3122,7 +3124,7 @@ function igImageHtml(p) {
             <img src="${esc(src)}" alt="" data-zoom>
             ${busy
                 ? `<div class="gp-ig-regen-overlay">${ic('fa-spinner fa-spin')}<div class="gp-ig-genstatus" data-genstatus="${esc(p.id)}">Перегенерация...</div>${stopGenBtn(p.id)}</div>`
-                : `<button class="gp-ig-regenbtn" data-regenimg="${esc(p.id)}" title="Перегенерировать">${ic('fa-rotate-right')}</button>`}
+                : `<button class="gp-ig-regenbtn" data-regenimg="${esc(p.id)}" title="Перегенерировать">${ic('fa-rotate-right')}</button>${imageOutfitHtml(p)}`}
         </div>`;
     }
     const busy = _imgGenBusy.has(p.id);
@@ -3133,7 +3135,7 @@ function igImageHtml(p) {
             ${busy ? ic('fa-spinner fa-spin') : ic('fa-image')}
             ${p.imgDesc ? `<div class="gp-ig-img-desc">${esc(p.imgDesc)}</div>` : ''}
             ${busy ? `<div class="gp-ig-genstatus" data-genstatus="${esc(p.id)}">Генерация...</div>${stopGenBtn(p.id)}` : ''}
-            ${!busy ? `<button class="gp-ig-genbtn" data-genimg="${esc(p.id)}">${ic('fa-wand-magic-sparkles')} Нарисовать</button>` : ''}
+            ${!busy ? `<button class="gp-ig-genbtn" data-genimg="${esc(p.id)}">${ic('fa-wand-magic-sparkles')} Нарисовать</button>${imageOutfitHtml(p)}` : ''}
         </div>
     </div>`;
 }
@@ -3206,6 +3208,7 @@ function bindIgCardActions(root) {
         e.stopPropagation(); likeIg(b.getAttribute('data-like-ig')); render();
     }));
     // Генерация/перегенерация картинки через картинко-расширение
+    root.querySelectorAll('[data-outfit-post]').forEach(wrap=>{wrap.addEventListener('click',e=>e.stopPropagation());const input=wrap.querySelector('[data-phone-outfit]');input.onchange=()=>{const p=getIgPosts().find(x=>x.id===wrap.dataset.outfitPost)||getOfPosts().find(x=>x.id===wrap.dataset.outfitPost);if(p){p.useLatestOutfit=input.checked;saveMeta();}};});
     const doGenImage = async (id) => {
         const post = getIgPosts().find(x => x.id === id) || getOfPosts().find(x => x.id === id);
         if (!post || _imgGenBusy.has(id)) return;
@@ -3224,7 +3227,7 @@ function bindIgCardActions(root) {
             post.image = await generatePostImage(post, (status) => {
                 const el = document.querySelector(`[data-genstatus="${CSS.escape(id)}"]`);
                 if (el) el.textContent = status;
-            }, id);
+            }, id, post.useLatestOutfit===true);
             post._imgTs = Date.now(); // cache-busting для перезагрузки нового фото
             saveMeta();
             toast('Фото готово', 'fa-instagram');
@@ -4931,7 +4934,7 @@ function _nextTwAlert() {
 }
 
 // Кадр стрима: рисуем по описанию сцены через картинко-пайплайн (свой стиль/рефы)
-async function drawStreamFrame(target, streamer, isMine) {
+async function drawStreamFrame(target, streamer, isMine, manual=false) {
     if (!_imgGenReady) {
         const ready = await isImageGenAvailable();
         if (!ready) return; // нет картинко-расширения — живём на текстовой сцене
@@ -4948,7 +4951,7 @@ async function drawStreamFrame(target, streamer, isMine) {
             framing: isMine
                 ? (getSettings().imgPromptTwMy || 'live webcam stream frame, streamer facecam view, stream overlay vibe')
                 : (getSettings().imgPromptTwWatch || 'livestream video frame, what the stream camera shows, stream overlay vibe'),
-        });
+        },null,null,manual?undefined:target.useLatestOutfit===true,value=>{target.useLatestOutfit=value;saveMeta();});
         target.image = src;
         target.imgTs = Date.now();
         saveMeta();
@@ -4964,7 +4967,7 @@ function bindFrameRegen(screen, target, streamer, isMine) {
         _twBusy = true;
         render();
         try {
-            await drawStreamFrame(target, streamer, isMine);
+            await drawStreamFrame(target, streamer, isMine,true);
             toast('Кадр перерисован', 'fa-image');
         } finally {
             _twBusy = false;

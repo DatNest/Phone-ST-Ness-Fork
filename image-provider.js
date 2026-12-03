@@ -25,6 +25,8 @@ export async function imageProviderSupportsReferences(mod,settings){
 export async function generateIsolatedImage(mod, prompt, style, onStatus, options, sceneReferences = null) {
     const settings = options.providerSettings;
     throwIfAborted(options.signal);
+    // SP Imagen owns the director and its wardrobe parser; keep its status callback.
+    if(settings.spiConnect===true&&mod.pipeline?.generateImageWithRetry)return mod.pipeline.generateImageWithRetry(prompt,style,onStatus,options);
     let providers;
     try {
         if (!mod.folder) throw new Error('No modular provider API');
