@@ -612,12 +612,25 @@
 .gp-out .gp-react-chip { left: -4px; }
 .gp-has-react { margin-bottom: 8px; } /* чтобы чип не наезжал на следующий пузырь */
 
-/* Кнопка «сгенерировать фото» на заглушке ММС */
+/* Independent edit, generate and cancel controls for MMS. */
 .gp-bubble-img-gen { position: relative; }
-.gp-mms-gen {
+.gp-mms-actions {
     position: absolute;
     top: 6px;
     right: 6px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    z-index: 4;
+}
+.gp-bubble-img-gen > .gp-mms-actions {
+    position: static;
+    align-self: flex-end;
+}
+.gp-mms-actions > .gp-gen-stop { position: static; flex: 0 0 auto; }
+.gp-mms-edit, .gp-mms-gen {
+    position: static;
+    flex: 0 0 auto;
     width: 28px;
     height: 28px;
     border-radius: 50%;
@@ -633,9 +646,20 @@
     justify-content: center;
     transition: transform .15s ease, background .15s ease;
 }
-.gp-mms-gen:hover { background: rgba(0,0,0,0.5); }
-.gp-mms-gen:active { transform: scale(0.9); }
-.gp-mms-gen:disabled { opacity: 0.7; cursor: default; }
+.gp-mms-edit:hover, .gp-mms-gen:hover { background: rgba(0,0,0,0.5); }
+.gp-mms-edit:active, .gp-mms-gen:active { transform: scale(0.9); }
+.gp-mms-edit:disabled, .gp-mms-gen:disabled { opacity: 0.7; cursor: default; }
+.gp-add-form [data-mms-edit] {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: 15px;
+    border: 1px solid var(--gp-border-soft);
+    background: var(--gp-glass);
+    color: var(--gp-text);
+    font: inherit;
+    resize: vertical;
+}
 
 /* ═══ Голосовые сообщения ═══ */
 .gp-bubble-voice { min-width: 172px; white-space: normal; }

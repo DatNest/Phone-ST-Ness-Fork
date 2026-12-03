@@ -63,15 +63,20 @@ test('MMS visual corrections preserve original text, sender, and previous image'
     assert.equal(record.photoEdit,undefined);
     assert.equal(normalizeMmsEdit('<!-- -->'),'‹!-- --›');
 });
-test('MMS editor shares prompt selection and saves overrides before requesting a fresh image',()=>{
+test('MMS editing and immediate generation are independent controls',()=>{
     const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
     const ui=source('ui.js'),actions=source('phone-image-actions.js'),state=source('state.js'),markers=source('rp-sms-markers.js');
-    assert.match(ui,/chooseImageRepeat\(post,genKey,screen,'thread:'\+t.key,undefined,\{editDescription:true\}\)/);
-    assert.match(ui,/applyMmsDescriptionEdit\(j,m,description\)/);
-    assert.match(ui,/if\(saveOnly\)\{.*return;\}/);
-    assert.match(ui,/requestPostImage\(post,status=>/);
-    assert.match(actions,/const regeneratePrompt=button.dataset.imageRepeat==='block'\|\|changed/);
-    assert.match(actions,/button.dataset.imageRepeat==='image'&&value!==original/);
+    const edit=ui.slice(ui.indexOf("screen.querySelectorAll('[data-mmsedit]')"),ui.indexOf("screen.querySelectorAll('[data-mmsgen]')"));
+    const generate=ui.slice(ui.indexOf("screen.querySelectorAll('[data-mmsgen]')"),ui.indexOf('// Скрин поста:',ui.indexOf("screen.querySelectorAll('[data-mmsgen]')")));
+    assert.match(ui,/data-mmsedit="\$\{mi\}"/);
+    assert.match(ui,/data-mmsgen="\$\{mi\}"/);
+    assert.match(edit,/openPhoneSheet\(/);
+    assert.match(edit,/applyMmsDescriptionEdit\(j,m,description\)/);
+    assert.doesNotMatch(edit,/requestPostImage|chooseImageRepeat|generatePostImage\(/);
+    assert.match(generate,/requestPostImage\(post,status=>/);
+    assert.match(generate,/imgDesc:mmsImageDescription\(m\)/);
+    assert.doesNotMatch(generate,/chooseImageRepeat|openPhoneSheet|generatePostImage\(/);
+    assert.doesNotMatch(actions,/editDescription|data-mms-edit/);
     assert.match(state,/entry.photoGenDesc=j.photoEdit.slice\(0,1000\)/);
     assert.match(markers,/prev\?\.photoEdit\?\{photoEdit:prev.photoEdit\}/);
 });

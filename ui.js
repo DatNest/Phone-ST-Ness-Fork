@@ -20,7 +20,7 @@ import { openGroupComposer } from './group-composer.js';
 import { decorateThreadHeader } from './thread-profile.js';
 import { applyThreadAppearance, editThreadAppearance, clearThreadAppearance, threadAppearance } from './thread-appearance.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
-import { createSmsAttachmentDrafts, normalizeSmsPhotoDescription, smsPhotoToken, SMS_PHOTO_DESCRIPTION_LIMIT, mmsImageDescription, applyMmsDescriptionEdit } from './sms-attachment.js';
+import { createSmsAttachmentDrafts, normalizeSmsPhotoDescription, smsPhotoToken, SMS_PHOTO_DESCRIPTION_LIMIT, mmsImageDescription, applyMmsDescriptionEdit, normalizeMmsEdit, MMS_EDIT_LIMIT } from './sms-attachment.js';
 import { profileSourcesHtml, bindProfileSources, applyProfileTheme } from './profile-sources-ui.js';
 import { renderBankApp } from './bank-ui.js';
 import { renderChannelList } from './channel-list.js';
@@ -2307,17 +2307,15 @@ function renderThread(screen) {
         // Фото в смс: реальное (юзер приложила) или заглушка с описанием (ММС от персонажа)
         let media = '';
         const photoDescription=mmsImageDescription(m);
+        const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
+        const busy = _mmsGenBusy.has(genKey);
+        const editTitle=lang()==='en'?'Edit photo description':'Редактировать описание фото';
+        const genTitle=lang()==='en'?(m.img?'Regenerate photo':'Generate photo'):(m.img?'Перегенерировать фото':'Сгенерировать фото');
+        const mediaActions=photoDescription?`<div class="gp-mms-actions"><button type="button" class="gp-mms-edit" data-mmsedit="${mi}" title="${esc(editTitle)}" aria-label="${esc(editTitle)}" ${busy?'disabled':''}>${ic('fa-pen')}</button><button type="button" class="gp-mms-gen" data-mmsgen="${mi}" title="${esc(genTitle)}" aria-label="${esc(genTitle)}" ${busy?'disabled':''}>${ic(busy?'fa-spinner fa-spin':m.img?'fa-rotate-right':'fa-wand-magic-sparkles')}</button>${busy?stopGenBtn(genKey):''}</div>`:'';
         if (m.img) {
-            // Переген доступен только для ММС с описанием (без описания нечего рисовать)
-            const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
-            const busy = _mmsGenBusy.has(genKey);
-            const regenBtn = photoDescription
-                ? `<button class="gp-mms-gen" data-mmsgen="${mi}" title="Перегенерировать фото" ${busy ? 'disabled' : ''}>${ic(busy ? 'fa-spinner fa-spin' : 'fa-rotate-right')}</button>` : '';
-            media = `<div class="gp-bubble-img"><img src="${esc(m.img)}" alt="" data-zoom>${regenBtn}</div>`;
+            media = `<div class="gp-bubble-img"><img src="${esc(m.img)}" alt="" data-zoom>${mediaActions}</div>`;
         } else if (photoDescription) {
-            const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
-            const busy = _mmsGenBusy.has(genKey);
-            media = `<div class="gp-bubble-img gp-bubble-img-gen" style="${avatarStyle((m.from || t.name) + photoDescription)}"><span>${ic('fa-image')}</span><i data-mmsdesc="${esc(genKey)}">${esc(photoDescription)}</i><button class="gp-mms-gen" data-mmsgen="${mi}" title="Сгенерировать фото" ${busy ? 'disabled' : ''}>${ic(busy ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles')}</button>${busy ? stopGenBtn(genKey) : ''}</div>`;
+            media = `<div class="gp-bubble-img gp-bubble-img-gen" style="${avatarStyle((m.from || t.name) + photoDescription)}">${mediaActions}<span>${ic('fa-image')}</span><i data-mmsdesc="${esc(genKey)}">${esc(photoDescription)}</i></div>`;
         }
         // В группе подписываем отправителя входящих — КАЖДОМУ свой цвет
         // (тот же хэш, что у аватара-градиента → цвет ника совпадает с аватаром)
@@ -2665,33 +2663,57 @@ function renderThread(screen) {
         failed:()=>toast('Не получилось сохранить реакцию','fa-circle-exclamation'),
     });
 
-    // Генерация фото по описанию ММС (заглушка → реальная картинка).
-    // Результат пишем в img прямо в tel:sms тег — переживает пересканирование.
-    screen.querySelectorAll('[data-mmsgen]').forEach(b => b.addEventListener('click', async (e) => {
+    // The pencil only edits the saved visual description; no image request.
+    screen.querySelectorAll('[data-mmsedit]').forEach(button=>button.addEventListener('click',e=>{
         e.stopPropagation();
-        const mi = parseInt(b.getAttribute('data-mmsgen'));
-        const m = t.messages[mi];
-        if (!m || !mmsImageDescription(m)) return;
-        const genKey = m.eventId || `${m.idx}:${m.tagStart}`;
-        if (_mmsGenBusy.has(genKey)) return;
+        const m=t.messages[Number(button.dataset.mmsedit)];
+        if(!m||!mmsImageDescription(m))return;
+        const genKey=m.eventId||`${m.idx}:${m.tagStart}`;
+        if(_mmsGenBusy.has(genKey)||!attachmentCurrent())return;
+        const L=(ru,en)=>lang()==='en'?en:ru;
+        const original=mmsImageDescription(m);
+        const sheet=openPhoneSheet(screen,L('Описание фотографии','Photo description'),
+            '<div class="gp-add-form"><label class="gp-field"><span>'+L('Описание для генерации','Image description')+
+            '</span><textarea rows="4" maxlength="'+MMS_EDIT_LIMIT+'" data-mms-edit>'+esc(original)+
+            '</textarea></label><button type="button" class="gp-primary" data-mms-save>'+ic('fa-check')+' '+L('Сохранить','Save')+'</button></div>','thread:'+t.key);
+        const field=sheet.querySelector('[data-mms-edit]'),save=sheet.querySelector('[data-mms-save]');
+        const update=()=>{save.disabled=!normalizeMmsEdit(field.value);};
+        field.addEventListener('input',update);update();
+        save.onclick=async()=>{
+            const description=normalizeMmsEdit(field.value);
+            if(!description||!attachmentCurrent()||!sheet.isConnected||_mmsGenBusy.has(genKey))return;
+            if(description===original){closePhoneSheet(sheet);return;}
+            _mmsGenBusy.add(genKey);
+            save.disabled=true;field.disabled=true;
+            try{
+                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);applyMmsDescriptionEdit(j,m,description);});
+                if(!attachmentCurrent()||!sheet.isConnected)return;
+                if(!saved){toast('Не удалось сохранить описание фото','fa-circle-exclamation');return;}
+                m.photoGenDesc=description;
+                closePhoneSheet(sheet);
+                toast('Описание фото сохранено','fa-check');
+            }finally{
+                _mmsGenBusy.delete(genKey);
+                if(sheet.isConnected){field.disabled=false;update();}
+                if(attachmentCurrent())render();
+            }
+        };
+    }));
+
+    // Generate immediately using the current saved description. The image
+    // pipeline itself checks the prompt cache against the full scene identity.
+    screen.querySelectorAll('[data-mmsgen]').forEach(b=>b.addEventListener('click',async e=>{
+        e.stopPropagation();
+        const m=t.messages[Number(b.dataset.mmsgen)];
+        if(!m||!mmsImageDescription(m)||!attachmentCurrent())return;
+        const genKey=m.eventId||`${m.idx}:${m.tagStart}`;
+        if(_mmsGenBusy.has(genKey))return;
         const owner=getMeta();
         _mmsGenBusy.add(genKey);
-        try {
-            // Edit the visual description in the same sheet as the existing
-            // prompt-repeat and RP outfit options. Never change the sender.
+        try{
             const mine=m.dir==='out',author=mine?getUserName():(m.from||t.name);
             const post={imgDesc:mmsImageDescription(m),author,ak:mine?'user':`contact:${keyOf(author)}`,kind:'ig',mms:!mine};
             const phoneApp=phoneAppForThread(t.key);
-            const {description,saveOnly,...options}=await chooseImageRepeat(post,genKey,screen,'thread:'+t.key,undefined,{editDescription:true});
-            if(getMeta()!==owner||!attachmentCurrent())return;
-            if(description!==post.imgDesc){
-                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);applyMmsDescriptionEdit(j,m,description);});
-                if(!saved){toast('Не удалось сохранить описание фото','fa-circle-exclamation');return;}
-                m.photoGenDesc=description;
-                post.imgDesc=description;
-            }
-            if(saveOnly){toast('Описание фото сохранено','fa-check');return;}
-            if(getMeta()!==owner||!attachmentCurrent())return;
             if(!_imgGenReady){
                 const ready=await isImageGenAvailable();
                 if(!ready){toast('Картинко-расширение не установлено — генерация недоступна','fa-circle-exclamation');return;}
@@ -2703,7 +2725,7 @@ function renderThread(screen) {
                 if(getMeta()!==owner||!attachmentCurrent())return;
                 const el=document.querySelector(`[data-mmsdesc="${CSS.escape(genKey)}"]`);
                 if(el)el.textContent=status;
-            },genKey,{...options,phoneApp});
+            },genKey,{phoneApp});
             // Персистим через общий rewriteSmsTag: он ищет тег по его ТЕКСТУ.
             // (Раньше здесь была своя копия логики, резавшая по индексам —
             // а они посчитаны по stripThink-версии и съезжают, если модель
