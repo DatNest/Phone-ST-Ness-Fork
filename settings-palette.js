@@ -20,5 +20,6 @@ export function applySettingsPalette(node){
  let rgb=[38,35,42];try{const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});ctx.fillStyle='#26232a';ctx.fillStyle=value;ctx.fillRect(0,0,1,1);const p=ctx.getImageData(0,0,1,1).data;if(p[3])rgb=[p[0],p[1],p[2]];}catch{}
  const p=settingsPalette(rgb),names={bg:'bg',ink:'fg',surface:'surface',field:'field',muted:'muted',line:'border',onInk:'on-ink'};
  for(const [k,v] of Object.entries(names))node.style.setProperty('--gp-settings-'+v,'rgb('+p[k].join(',')+')');
- node.style.colorScheme=p.light?'light':'dark';
+ node.style.setProperty('--gp-settings-scheme',p.light?'light':'dark');
+ if(node!==phone)node.style.colorScheme=p.light?'light':'dark';
 }

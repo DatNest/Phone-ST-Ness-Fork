@@ -6000,3 +6000,12 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone#gp-phone .gp-phone-settings .gp-phone-settings-links>button>i{color:var(--gp-settings-fg)!important;background:transparent!important}
 #gp-phone#gp-phone .gp-phone-settings #gp-settings-drawer .gp-settings-title b{font:600 15px/1.35 system-ui,sans-serif!important}
 #gp-phone#gp-phone .gp-phone-settings #gp-settings-drawer :is(button,input,textarea,select,summary):focus-visible{outline:2px solid var(--gp-settings-fg)!important;outline-offset:2px}
+
+/* Keep the settings header and everyday SMS composer readable as well. */
+#gp-phone#gp-phone #gp-screen:has(>.gp-phone-settings)>.gp-header{color:var(--gp-settings-fg)!important}
+#gp-phone#gp-phone #gp-screen:has(>.gp-phone-settings)>.gp-header h2{color:var(--gp-settings-fg)!important;text-shadow:none!important;font:600 19px/1.3 system-ui,sans-serif!important}
+#gp-phone#gp-phone #gp-screen:has(>.gp-phone-settings)>.gp-header .gp-iconbtn{background:var(--gp-settings-surface)!important;color:var(--gp-settings-fg)!important}
+#gp-phone#gp-phone .gp-phone-settings{background:var(--gp-settings-bg)!important}
+#gp-phone#gp-phone .gp-inputbar:not(.gp-insta-comment-footer .gp-inputbar)>#gp-input{background:var(--gp-settings-field,var(--gp-glass-strong))!important;color:var(--gp-settings-fg,var(--gp-text))!important;border:1px solid var(--gp-settings-border,var(--gp-border-soft))!important;border-radius:20px!important;box-shadow:none!important;text-shadow:none!important;font-family:inherit!important;min-width:0;color-scheme:var(--gp-settings-scheme,normal)}
+#gp-phone#gp-phone .gp-inputbar:not(.gp-insta-comment-footer .gp-inputbar)>#gp-input::placeholder{color:var(--gp-settings-muted,var(--gp-text-dim))!important;opacity:1!important}
+#gp-phone#gp-phone .gp-inputbar:not(.gp-insta-comment-footer .gp-inputbar)>#gp-input:focus{border-color:var(--gp-settings-fg,var(--gp-text))!important;outline:none!important;box-shadow:none!important}

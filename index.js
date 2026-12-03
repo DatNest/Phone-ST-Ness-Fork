@@ -638,7 +638,7 @@ function setupSettingsPanel() {
             const limit=Number($('#gp-set-sms-marker-range').val())||2;
             const {picked}=recentSmsPosts(SillyTavern.getContext()?.chat||[],m=>isPhoneOnlyClockMessage(m)||isAppJournal(m),limit);
             const snapshots=picked.map(({message})=>buildMarkedSmsSnapshot(message,cfg,getSettings().externalBlocks!==false));
-            const found=snapshots.flatMap(s=>s.rows),matches=snapshots.reduce((n,s)=>n+(s.diagnostic?.matched||0),0),blocks=snapshots.reduce((n,s)=>n+(s.diagnostic?.blocks||0),0);
+            const found=snapshots.flatMap(s=>s.rows.slice(0,s.diagnostic?.matched||0)),matches=found.length,blocks=snapshots.reduce((n,s)=>n+(s.diagnostic?.blocks||0),0);
             const allowed=cfg.enabled&&!getSettings().quietMode&&isPhoneAppInstalled('list');
             if(allowed){const n=syncMarkedRoleplaySms({force:true,limit});if(n)saveChatConditional().catch(console.warn);
                 invalidateChatCache();checkNewIncoming({silent:true});}

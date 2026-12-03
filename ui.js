@@ -86,6 +86,7 @@ import { casinoStats, spinSlots, spinRoulette, canBet } from './casino.js';
 import { renderPhoneBrowser, renderPhoneMaps } from './web-ui.js';
 import { enhancePhoneHome, homeInteractionBusy, disposePhoneHome } from './home-layout.js';
 import { bindLockSwipe } from './phone-gestures.js';
+import { applySettingsPalette } from './settings-palette.js';
 import { withCachedPhoneScan } from './state.js';
 import { PHONE_APPS } from './phone-apps.js';
 import { appearanceSettings, saveAppearance, perChatAppearanceEnabled, setPerChatAppearance, exportAppearance, importAppearance, iconFromFile, applyHomeIconImages } from './appearance-profiles.js';
@@ -691,6 +692,7 @@ export function applySkin() {
         document.head.appendChild(styleEl);
     }
     styleEl.textContent = appearanceSettings().customCss || '';
+    if(ph)applySettingsPalette(ph);
     applyWallpaper();
 }
 
