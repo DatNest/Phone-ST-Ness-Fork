@@ -6025,3 +6025,10 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-profile-surface .gp-group-composer{display:grid;gap:12px;padding:12px 0}
 #gp-phone .gp-profile-surface .gp-group-composer>label,#gp-phone .gp-profile-surface #gp-group-notes{display:grid;gap:7px;width:100%;min-width:0}
 #gp-phone .gp-profile-surface .gp-group-composer .gp-group-existing{max-height:220px;overflow:auto}
+
+/* Explicit actor source picker and lightweight sequential SMS delivery. */
+#gp-phone .gp-profile-sources [hidden],#gp-phone .gp-bubble-wrap[hidden],#gp-phone .gp-typing-sender[hidden]{display:none!important}
+#gp-phone .gp-typing-sender{font:500 11px/1.3 system-ui,sans-serif;color:inherit;padding:0 10px 3px;opacity:.85}
+#gp-phone .gp-sms-arriving{animation:gp-sms-arrive 180ms cubic-bezier(.2,.8,.2,1) both}
+@keyframes gp-sms-arrive{from{opacity:0;transform:translate3d(0,7px,0) scale(.98)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+@media(prefers-reduced-motion:reduce){#gp-phone .gp-sms-arriving{animation:none}}

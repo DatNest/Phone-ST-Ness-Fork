@@ -3,6 +3,7 @@ import { getMeta, getThread, getSettings, phoneActivityAllowed, stripThink, reso
 import { logReq } from './debug-log.js';
 import {phoneActivityContext} from './phone-activity-context.js';
 import {groupNotesPrompt} from './group-sms-core.js';
+import {linkedCharacterContext,hasExplicitCharacterCard} from './character-sources.js';
 import { publicRoleplayMessage, privateRoleplayText, privateThreadTurns } from './private-context.js';
 
 function clip(value,limit){
@@ -100,7 +101,8 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     };
     check();
     const original=contactOriginalName(key,contact.originalName||contact.name),label=thread?.name||contact.name||original;
-    const items=characterCards(ctx,key,members),cards=items.map(item=>({item,fields:fieldsFor(ctx,item)}));
+    const actors=members.length?members:[original];
+    const items=characterCards(ctx,key,members).filter(item=>!item.recipient||!hasExplicitCharacterCard(root,resolveContactKey(cardName(item.card)),ctx)),cards=items.map(item=>({item,fields:fieldsFor(ctx,item)}));
     const sub=text=>substitute(ctx,text,ctx.name2||original),history=recentHistory(ctx),summary=memory(ctx);
     let persona='';
     try{persona=ctx.getCharacterCardFields?.()?.persona||sub('{{persona}}');}catch{/* No card API on older hosts. */}
@@ -113,6 +115,7 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
             'CONTACT IDENTITY: canonical character '+JSON.stringify(original)+'; permanent key '+JSON.stringify(key)+'; saved by the user as '+JSON.stringify(label)+'. The saved name is their personal label for the same person, not a new identity. Know how the user named this contact.',
         cards.map(({item,fields})=>formatCard(fields,item.recipient)).join('\n\n')
     ];
+    const linked=await linkedCharacterContext(actors);check();if(linked)blocks.push(linked);
     if(persona)blocks.push('=== USER PERSONA ===\n'+clip(persona,4000));
     if(summary)blocks.push('=== EXISTING STORY SUMMARY / MEMORY ===\n'+summary);
     if(history.text)blocks.push('=== RECENT ROLEPLAY HISTORY — chronological, up to 40 messages ===\n'+history.text);

@@ -88,6 +88,7 @@ import { enhancePhoneHome, homeInteractionBusy, disposePhoneHome } from './home-
 import { bindLockSwipe } from './phone-gestures.js';
 import { applySettingsPalette } from './settings-palette.js';
 import { withCachedPhoneScan,withPhoneReadBatch } from './state.js';
+import {smsDeliveryId,deliveryPending,revealSmsBatch} from './sms-delivery.js';
 import { PHONE_APPS } from './phone-apps.js';
 import { appearanceSettings, saveAppearance, perChatAppearanceEnabled, setPerChatAppearance, exportAppearance, importAppearance, iconFromFile, applyHomeIconImages } from './appearance-profiles.js';
 import { renderPhoneBook, callBadge, stopPhoneCallTimer, startPhoneCall } from './calls.js';
@@ -121,6 +122,7 @@ let currentTweetId = null;
 let currentPostId = null;
 let phoneViewOwner = null;
 let lastUnlockedScreen = 'home';
+let smsDelivery=null;
 let typingKey = null;           // тред, в котором «печатает…»
 let sending = false;
 let _smsDraftImage = null;      // фото, приложенное к смс (dataURL до отправки)
@@ -2260,6 +2262,7 @@ function voiceBubbleHtml(m) {
 
 function renderThread(screen) {
     const t = getThread(currentThreadKey);
+    const delivery=smsDelivery?.owner===getMeta()&&smsDelivery.key===currentThreadKey?smsDelivery:null;
     if (!t) { currentScreen = 'list'; renderList(screen); return; }
     const previousList=screen.querySelector('#gp-msgs');
     const scrollState=previousList?.dataset.threadKey===t.key?rememberSmsScroll(previousList):null;
@@ -2309,15 +2312,16 @@ function renderThread(screen) {
         const body = m.voice ? voiceBubbleHtml(m) : esc(m.text);
         const reactions=smsReactions(m);
         const reactChip=smsReactionChips(m,reactionAvatar,getUserName().slice(0,1),reactionBotAvatar);
+        const pending=deliveryPending(m,delivery);
         bubbles += `
-        <div class="gp-bubble-wrap ${m.dir === 'out' ? 'gp-out' : 'gp-in'}${reactions.length||m.botReactions?.length ? ' gp-has-react' : ''}">
+        <div class="gp-bubble-wrap ${m.dir === 'out' ? 'gp-out' : 'gp-in'}${reactions.length||m.botReactions?.length ? ' gp-has-react' : ''}" ${pending?'hidden data-sms-delivery="'+m.deliveryOrder+'"':''}>
             <div class="gp-bubble${m.voice ? ' gp-bubble-voice' : ''}" data-bmi="${mi}">${senderLabel}${media}${shotHtml(m)}${body}<button class="gp-sms-del" data-smsdel="${mi}" title="${m.rpInferred ? 'Скрыть SMS из телефона (сохранить RP)' : 'Удалить'}">${ic('fa-xmark')}</button>${reactChip}</div>
             ${tm ? `<div class="gp-bubble-time">${esc(tm)}</div>` : ''}
         </div>`;
     }
 
     const typing = typingKey === t.key
-        ? `<div class="gp-bubble-wrap gp-in gp-typing-wrap"><div class="gp-bubble gp-typing"><span></span><span></span><span></span></div></div>`
+        ? `<div class="gp-bubble-wrap gp-in gp-typing-wrap" role="status" aria-label="Печатает"><small class="gp-typing-sender" ${!t.isGroup||!delivery?.sender?'hidden':''}>${esc(delivery?.sender||'')}</small><div class="gp-bubble gp-typing"><span></span><span></span><span></span></div></div>`
         : '';
 
     const headerAva = t.isGroup
@@ -2709,7 +2713,7 @@ async function reactToGroupEvent(key,event){
         if(getMeta()!==owner||!phoneActivityAllowed(version))return;
         const live=getThread(key);if(!live)return;
         reply.replies=reply.replies.filter(r=>live.members.some(n=>resolveContactKey(n)===resolveContactKey(r.from)));
-        if(reply.replies.length)await insertGhostReply(live.originalName,privateSmsReplyTags(live,reply));
+        if(reply.replies.length)await deliverSms(live,reply,tags=>insertGhostReply(live.originalName,tags));
         updatePhoneInjection();
     }catch(error){if(error.name!=='AbortError')toast('Не удалось получить реакцию участников — можно повторить','fa-circle-exclamation');}
     finally{sending=false;typingKey=null;if(getMeta()===owner){render();updateFabBadge();}}
@@ -2732,11 +2736,11 @@ async function doRegen(key) {
         const reply = await generatePrivateSmsReply({ threadKey:key, contactName:thread.originalName || thread.name,
             isGroup:thread.isGroup, members:thread.members || [], messages, regenerate:batch.length > 0 });
         if (getMeta() !== owner || !phoneActivityAllowed(version)) return;
-        const tags = privateSmsReplyTags(thread, reply);
+        await deliverSms(thread,reply,async tags=>{
         if (batch.length) {
             // Replace only this thread's SMS tags; keep story prose, other
             // recipients, and already applied financial/calendar events intact.
-            if (ctx.chat?.[last.idx] !== source || batch.some(message => !getPhoneMessageText(source).includes(message.tagText))) return;
+            if (ctx.chat?.[last.idx] !== source || batch.some(message => !getPhoneMessageText(source).includes(message.tagText))) return false;
             batch.forEach((message, index) => replacePhoneMessageTag(source, message.tagText, index ? '' : tags));
             invalidateChatCache();
             await saveChatConditional();
@@ -2744,6 +2748,8 @@ async function doRegen(key) {
         } else {
             await insertGhostReply(thread.originalName || thread.name, tags);
         }
+        return true;
+        });
         updatePhoneInjection();
     } catch (e) {
         if (e.name === 'AbortError') return;
@@ -7014,11 +7020,12 @@ async function insertGhostReply(name, mesText) {
     }, 1500);
 }
 
-function privateSmsReplyTags(thread, result) {
+function privateSmsReplyTags(thread, result, delivery=null) {
     const name = thread.originalName || thread.name || thread.key;
-    return result.replies.map(reply => {
+    return result.replies.map((reply,index) => {
         const sender = thread.isGroup ? reply.from : name;
         const sms = { from:sender, text:reply.text,
+            ...(delivery?{deliveryId:delivery.id,deliveryOrder:index}:{}),
             ...(thread.isGroup ? {chat:name} : {}), ...(reply.forward ? {shot:reply.forward} : {}),
             ...(reply.voice ? {voice:true} : {}), ...(reply.photo ? {photo:reply.photo} : {}) };
         const payer = contactOriginalName(resolveContactKey(sender), sender);
@@ -7032,6 +7039,28 @@ function privateSmsReplyTags(thread, result) {
         return [`<!--tel:sms:${JSON.stringify(sms)}-->`, ...payments.map(event => `<!--tel:bank:${JSON.stringify(event)}-->`),
             ...plans.map(event => `<!--tel:plan:${JSON.stringify(event)}-->`)].join('\n');
     }).join('\n') || '<!--tel:silent-->';
+}
+
+// Store one complete generation, reveal bubbles without re-scanning or repainting per bubble.
+async function deliverSms(thread,result,commit){
+    const owner=getMeta(),version=getSettings().phoneActivityVersion;
+    const visible=()=>isPhoneOpen()&&currentScreen==='thread'&&currentThreadKey===thread.key&&getMeta()===owner&&phoneActivityAllowed(version);
+    if(!result.replies.length||!visible())return commit(privateSmsReplyTags(thread,result));
+    const delivery={id:smsDeliveryId(),key:thread.key,owner,revealed:0,sender:thread.isGroup?result.replies[0]?.from:''};
+    smsDelivery=delivery;
+    try{
+        const saved=await commit(privateSmsReplyTags(thread,result,delivery));
+        if(saved===false||!visible())return saved;
+        render();
+        const list=()=>document.querySelector('#gp-msgs');
+        const scroll=box=>{if(box)box.scrollTop=box.scrollHeight;};
+        await revealSmsBatch(result.replies,{
+            isCurrent:()=>smsDelivery===delivery&&visible(),
+            showTyping:reply=>{delivery.sender=thread.isGroup?reply.from:'';const box=list(),label=box?.querySelector('.gp-typing-sender');if(label){label.textContent=delivery.sender||'';label.hidden=!delivery.sender;}},
+            reveal:(_,index)=>{delivery.revealed=index+1;const box=list(),row=box?.querySelector('[data-sms-delivery="'+index+'"]');if(row){const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;row.hidden=false;row.classList.add('gp-sms-arriving');row.removeAttribute('data-sms-delivery');if(nearBottom)scroll(box);}},
+        });
+        return saved;
+    }finally{if(smsDelivery===delivery)smsDelivery=null;}
 }
 
 // opts: {text, shot} — так уходит пересланный скрин поста (адресата и подпись
@@ -7110,7 +7139,7 @@ async function doSend(key, opts = {}) {
             invalidateChatCache();
             await saveChatConditional();
         }
-        await insertGhostReply(name,privateSmsReplyTags(thread,reply));
+        await deliverSms(thread,reply,tags=>insertGhostReply(name,tags));
     } catch (e) {
         if (e.name === 'AbortError') return;
         console.error('[GlassPhone] send failed:', e);

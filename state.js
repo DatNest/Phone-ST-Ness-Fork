@@ -19,7 +19,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.33';
+export const GP_VERSION = '2.60.0-ness.34';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -1430,6 +1430,7 @@ function scanChatUncached() {
                     tagText: tm[0],
                     eventId: `${i}:${tm.index}`,
                 };
+                if(typeof j.deliveryId==='string'&&/^sms[a-z0-9]{1,40}$/.test(j.deliveryId)&&Number.isInteger(j.deliveryOrder)&&j.deliveryOrder>=0&&j.deliveryOrder<5){entry.deliveryId=j.deliveryId;entry.deliveryOrder=j.deliveryOrder;}
                 // ММС от персонажа: описание фото → стеклянная заглушка в пузыре
                 if (j.photo) entry.photoDesc = String(j.photo).slice(0, 200);
                 // Голосовое: text = расшифровка, в пузыре рисуем дорожку

@@ -1,5 +1,6 @@
 import { rpToday } from './plans.js';
 import {phoneActivityContext} from './phone-activity-context.js';
+import {linkedCharacterContext} from './character-sources.js';
 import {archivePublicPosts} from './phone-activity-core.js';
 import {groupNotesPrompt,groupMessagesFor} from './group-sms-core.js';
 import {runHistoryHarvester} from './history-harvest-cache.js';
@@ -1934,10 +1935,11 @@ async function taskHeader(what, { publicOnly = false, contactNames = [], brief =
     }
     if (rich) {
         const context = await richContext({ publicOnly, contactNames });
-        if (context.charDesc) blocks.push(narratorMode() ? 'NARRATOR CARD — MULTI-PERSON SETTING, NOT A CHARACTER TO PLAY:\n' + context.charDesc : 'MAIN CHARACTER (only this person’s voice):\n' + context.charDesc);
+        if (context.charDesc) blocks.push(narratorMode() ? 'NARRATOR CARD — MULTI-PERSON SETTING, NOT A CHARACTER TO PLAY:\n' + context.charDesc : 'MAIN CHARACTER CARD (background; use the actual speaker’s own definition):\n' + context.charDesc);
         if (context.persona) blocks.push('USER PERSONA:\n' + context.persona);
         if (context.wi) blocks.push('WORLD / LOREBOOK:\n' + context.wi);
     }
+    if(contactNames.length&&!brief){const linked=await linkedCharacterContext(contactNames,{budget:18000});checkActivity();if(linked)blocks.push(linked);}
     if (narratorMode()) blocks.push(narratorGuidance({ publicOnly }));
     const recurring = recurringSocialAccounts();
     if(recurring) blocks.push('ESTABLISHED SOCIAL ACCOUNTS (reuse selectively, NEVER create a contact or secret knowledge just because listed):\n'+recurring+'\nCarry their identity, stable handle and established personality across appearances. Favor pinned accounts when relevant, but still include some fresh strangers.');
@@ -4230,9 +4232,11 @@ Return exactly one JSON object with keys "kind", "contact_key", "text", "reason"
 // Once a sender is selected, give the model ONLY that sender's own private SMS
 // history. The first, cast-wide decision never sees other contacts' DMs.
 export async function generateNpcInitiativeMessage({contact,reason,story,storyTime,ownMessages=[]}) {
+    const linked=await linkedCharacterContext([contact.originalName||contact.name||contact]);
     const prompt=`Compose ONE plausible SMS initiated by this specific established roleplay contact. They have decided to write for this grounded reason: ${JSON.stringify(reason||'a small everyday reason')}.
 
 Contact identity: ${JSON.stringify(contact)}
+${linked}
 Their own actual phone exchange with the player (chronological): ${JSON.stringify(ownMessages)}
 ${phoneActivityContext({actors:[contact.originalName||contact.name||contact],excludeThread:contact.key||'',budget:8000})}
 Current RP time: ${JSON.stringify(storyTime||'not specified')}

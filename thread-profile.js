@@ -4,7 +4,8 @@ import { saveBase64AsFile } from '../../../utils.js';
 import { openPhoneSheet, closePhoneSheet } from './phone-modal.js';
 import { editThreadAppearance } from './thread-appearance.js';
 import { lang } from './i18n.js';
-import { applyProfileTheme } from './profile-sources-ui.js';
+import { applyProfileTheme,profileSourcesHtml,bindProfileSources } from './profile-sources-ui.js';
+import {characterSourceKey} from './character-sources-core.js';
 import { contactAvatarGeneratorHtml, bindContactAvatarGenerator } from './contact-avatar-ui.js';
 const L=(ru,en)=>lang()==='en'?en:ru;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -20,12 +21,14 @@ export function openThreadProfile(screen,thread,api){
         '<div class="gp-profile-fields"><label>'+L('Имя в твоих контактах','Your saved name')+'<input id="gp-profile-name" maxlength="60" value="'+esc(t.name)+'"></label>'+
         (!t.isGroup?'<label>'+L('Ник','Handle')+'<input id="gp-profile-handle" maxlength="21" value="'+esc(handle)+'"></label><label>'+L('Номер телефона','Phone number')+'<div class="gp-profile-number-row"><input id="gp-profile-number" maxlength="60" value="'+esc(t.number)+'"><button type="button" id="gp-profile-number-generate" title="'+L('Сгенерировать номер','Generate number')+'" aria-label="'+L('Сгенерировать номер','Generate number')+'">'+I('fa-rotate-right')+'</button></div></label>':'')+
         (t.isGroup?'<label>'+L('Заметка чата для ИИ','Group notes for AI')+'<textarea id="gp-group-notes" rows="5" maxlength="6000" placeholder="'+L('Тема, отношения участников, общие шутки, о чём говорить…','Topic, relationships, shared jokes, conversation focus…')+'">'+esc(t.notes||'')+'</textarea><small>'+L('Только в запросах этой группы. Участники не получают заметку как сообщение.','Only in this group’s model requests. Not sent as a chat message.')+'</small></label>':'')+
+        (!t.isGroup?profileSourcesHtml({character:true}):'')+
         '<button class="gp-web-primary" id="gp-profile-save">'+L('Сохранить изменения','Save changes')+'</button></div>'+
         '<div class="gp-profile-actions">'+(!t.isGroup?'<button data-profile-legacy="gp-sms-block">'+I(isSmsBlocked(t.key)?'fa-lock-open':'fa-ban')+' '+L(isSmsBlocked(t.key)?'Разблокировать SMS':'Заблокировать SMS',isSmsBlocked(t.key)?'Unblock SMS':'Block SMS')+'</button>':'<button data-profile-legacy="gp-add-member">'+I('fa-user-plus')+' '+L('Добавить участника','Add a member')+'</button><button data-profile-legacy="gp-kick-member">'+I('fa-user-minus')+' '+L('Убрать участника','Remove a member')+'</button>')+
         (screen.querySelector('#gp-tin-open')?'<button data-profile-legacy="gp-tin-open">'+I('fa-fire')+' '+L('Анкета в Тиндере','Dating profile')+'</button>':'')+
         '<button class="gp-profile-danger" data-profile-legacy="gp-del">'+I('fa-trash-can')+' '+L(t.isGroup?'Удалить чат':'Удалить контакт',t.isGroup?'Delete chat':'Delete contact')+'</button></div></div>','thread:'+t.key);
     shade.classList.add('gp-contact-profile-shade');
     applyProfileTheme(shade.querySelector('.gp-web-sheet'));
+    if(!t.isGroup)bindProfileSources(shade,{key:characterSourceKey(resolveContactKey(t.key)),name:t.originalName||t.name,character:true});
     if(src)shade.querySelector('.gp-contact-profile-backdrop').style.backgroundImage='url('+JSON.stringify(src)+')';
     const avatarButton=shade.querySelector('#gp-profile-avatar'),file=shade.querySelector('#gp-profile-avatar-file');
     if(!t.isGroup)shade.cleanup=bindContactAvatarGenerator(shade,{contact:()=>({key:t.key,name:t.originalName||t.name}),toast:api.toast,
