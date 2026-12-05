@@ -72,6 +72,7 @@ const defaultSettings = () => ({
     livingPrivate: true,
     livingPhotos: true,
     livingShares: true,
+    livingMemes: true,
     livingLimit: 8,
     npcSmsEvery: 2, // new, non-phone RP replies between opportunities
     npcCallEvery: 12, // incoming calls are rarer than texts
@@ -1597,7 +1598,7 @@ function scanChatUncached() {
             dir:'in', text:String(item.text||'').slice(0,1200), idx:index,
             from:item.from||undefined, photoDesc:item.photoDesc||undefined, shot:item.shot||undefined, img:item.img||undefined,
             tagStart: Number(item.tagStart) || 100000,
-            time:null, source:'npc-initiative', initiativeId:item.id,
+            time:null, source:'npc-initiative', initiativeId:item.id, eventId:item.id, mediaSource:item.mediaSource,
         },g?.name||threads.get(key)?.name||null);
     }
 
