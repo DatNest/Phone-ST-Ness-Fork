@@ -4217,7 +4217,7 @@ export async function generatePhoneQuizPartner(contact,quiz){
 // Isolated NPC initiative decision. Uses phone's configured AI connection;
 // no main-chat injections, no user-authored actions, no extra phone store.
 export async function generateNpcInitiativeDecision({kind,contacts,story,storyTime}) {
-    const task=kind==='call'?'incoming phone call':'incoming private SMS';
+    const task=kind==='call'?'incoming phone call':'autonomous activity in one existing private or group chat';
     const prompt=`You are the initiative director for an ongoing ROLEPLAY phone. Evaluate whether ONE existing CONTACT would naturally initiate ${task} at the current in-story moment.
 
 Story continuity and AU are authoritative. Use indirect as well as explicit story cues as possible motivation: a recent interaction, unfinished practical matter, a change in someone's mood that the sender could notice, an upcoming in-story appointment, a relevant work/personal concern, or an ordinary desire to check in. Do NOT require the source story to literally say "they decided to text/call". But do not reveal secret scenes, read other private messages, invent public events, accelerate the story, invent relationships or assume a character knows something they could not plausibly learn. Distinguish what is merely implied by the scene from what the chosen sender personally knows. This should feel like ordinary, character-appropriate initiative, not a random plot device.
@@ -4229,7 +4229,7 @@ Established contact names (no access to their private messages): ${JSON.stringif
 Last saved non-phone RP scenes (chronological):
 ${story}
 
-${kind==='call'?'A call should be relatively rare and personally justified; the player must decide whether to answer. Supply a short reason for the incoming call, not a transcript or assumed outcome.':'Write ONE short believable inbound message (not a reply to a message that was never sent). Voice and length must suit that particular character. It can be mundane or emotional if grounded. No narration.'}
+${kind==='call'?'A call should be relatively rare and personally justified; the player must decide whether to answer. Supply a short reason for the incoming call, not a transcript or assumed outcome.':'Select a thread, including a group whose members might talk to each other without the player. A casual thought, meme, public post, or ongoing independent conversation is a valid reason. Put a short motivation in text for routing only; it will not be sent.'}
 
 Return exactly one JSON object with keys "kind", "contact_key", "text", "reason". Set "kind" to "${kind}" or "none" (nothing else). Set "contact_key" to an EXACT key from the contacts list. For an SMS, fill "text" with the message and "reason" with an empty string; for a call, fill "reason" and leave "text" empty. For kind "none", use empty strings for the other fields. All visible text in natural Russian. Do not invent what the user sends. No markdown.`;
     const raw=await socialGen(prompt,{app:kind==='call'?'phone':'list',maxTokens:900});
@@ -4313,3 +4313,36 @@ Return ONE object: {"birthdays":[{"name":"canonical full name","day":21,"month":
     return {birthdays,skipped};
 }
 
+
+/** Autonomous conversation: scoped to the selected thread, no imaginary player turn. */
+export async function generateLivingConversation(thread, {storyTime, limit=8, photos=true, shares=true, memes=true}={}) {
+    const owner=getMeta(), version=getSettings().phoneActivityVersion;
+    const members=(thread.isGroup?thread.members:[thread.originalName]).filter(n=>n&&!isUserName(n));
+    const histories=members.map(member=>({member,knownMessages:privateThreadTurns(thread.isGroup?groupMessagesFor(thread,member,resolveContactKey):thread.messages,{user:getUserName(),peer:thread.originalName,limit:18})}));
+    const header=await buildPhoneConversationContext({key:thread.key,name:thread.name,originalName:thread.originalName},{medium:'sms',includeSms:false,members:thread.isGroup?members:[]});
+    const posts=shares?[... (isPhoneAppInstalled('tw')?getTweets().slice(0,12).map(p=>({app:'tw',id:p.id,author:p.author,text:p.text})):[]),...(isPhoneAppInstalled('ig')?getIgPosts().slice(0,12).map(p=>({app:'ig',id:p.id,author:p.author,text:p.caption,photo:p.imgDesc})):[])]:[];
+    const prompt=header+'\nAUTONOMOUS PHONE ACTIVITY. No new player message. Current story time: '+JSON.stringify(storyTime)+'\nMembers: '+JSON.stringify(members)+'\nActor-scoped histories: '+JSON.stringify(histories)+'\n'+(thread.isGroup?groupNotesPrompt(thread):'')+'\nPublic posts available to share: '+JSON.stringify(posts)+'\nWrite zero to '+limit+' sequential chat bubbles. Silence is valid. Members can talk to each other, ignore each other, notice absence of anyone only if plausible in story time, send mundane thoughts, spam short bubbles, gossip, joke, or have independent conversations not centered on the player. Preserve individual voice and knowledge. Never send as player, manufacture player responses or invent major events. Do not require everyone to speak. Do not respond to an imaginary new message. '+(photos?'Optional photo: describe a casual phone snapshot the sender could actually take, not a cinematic RP illustration. ':'')+(shares?'Optional share: {app:"tw|ig",id:"exact existing ID"} or {app:"tw|ig",author:"actual public author",text:"new minor in-world public post",photo:"optional visual description"}. New posts must not reveal secrets or establish major events; never invent posts by player. ':'')+(memes?' Optional meme: short generic English search query for a real reaction image, funny animal or meme from Wikimedia Commons. Do not include private names or story details in the query. Use only if appropriate to the AU. ':'')+'\n'+socialPromptExtras(getSettings(),thread.isGroup?'groupSms':'privateSms')+'\n'+uiLangLine()+'\nJSON only: {"replies":[{"from":"member name","text":"bubble","photo":"","share":null,"meme":""}]}';
+    const obj=parseJsonObject(await socialGen(prompt,{app:'list',maxTokens:2400}));
+    if(getMeta()!==owner||!phoneActivityAllowed(version))return [];
+    return (Array.isArray(obj?.replies)?obj.replies:[]).slice(0,limit).map(r=>({from:members.find(n=>resolveContactKey(n)===resolveContactKey(r?.from)),text:String(r?.text||'').trim().slice(0,1200),photo:photos?limitImageDescription(r?.photo,getSettings()):'',share:shares?r?.share:null,meme:memes?String(r?.meme||'').trim().slice(0,100):''})).filter(r=>r.from&&(r.text||r.photo||r.share||r.meme));
+}
+
+/** Resolve or create a canonical public feed entry, never a fake URL. */
+export function livingPostShare(value) {
+    if(!value||!['tw','ig'].includes(value.app)||!isPhoneAppInstalled(value.app))return null;
+    const app=value.app,s=getSocial(),feed=app==='tw'?s.tweets:s.igPosts;
+    let post=value.id?feed.find(p=>p.id===value.id):null;
+    if(value.id&&!post)return null;
+    if(!post){
+        const author=String(value.author||'').trim().slice(0,80),text=String(value.text||'').trim().slice(0,app==='tw'?280:400),photo=limitImageDescription(value.photo,getSettings());
+        if(!author||isUserAuthor(author)||isBanned(author,'')||(!text&&(app!=='ig'||!photo)))return null;
+        post=feed.find(p=>p.author===author&&(p.text||p.caption)===text&&(app==='tw'||p.imgDesc===photo));
+        if(!post){
+            post={id:genId(),author,ak:resolveAuthorKey(author),time:Date.now(),likes:0,liked:false,...(app==='tw'?{text,rts:0,replies:[]}:{caption:text,imgDesc:photo,image:null,comments:[]})};
+            post.rpAt=storyTimestampFromReal(post.time);
+            post.temporalContext=extractTemporalContext(text);
+            feed.unshift(post);rememberSocialAccount(post,{source:app==='tw'?'twitter':'instagram'});trimFeeds(s);
+        }
+    }
+    return {app,id:post.id,author:post.author,text:post.text||post.caption||'',imgDesc:post.imgDesc||'',image:post.image||null};
+}

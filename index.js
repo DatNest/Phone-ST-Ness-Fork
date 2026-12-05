@@ -78,10 +78,14 @@ function setupSettingsPanel() {
                     <span>Инициатива персонажей</span>
                     <label class="checkbox_label"><input id="gp-set-npcinitiative" type="checkbox" ${s.npcInitiativeEnabled !== false ? 'checked' : ''}> <span>NPC сами пишут и звонят после событий ролевой</span></label>
                     <div class="gp-settings-control-row" style="flex-wrap:wrap;gap:10px">
-                        <label>SMS: каждые <input id="gp-set-npcsms" class="text_pole" type="number" min="1" max="100" value="${Math.min(100,Math.max(1,Number(s.npcSmsEvery)||3))}" style="width:65px"> RP-ответа</label>
+                        <label>SMS: каждые <input id="gp-set-npcsms" class="text_pole" type="number" min="1" max="100" value="${Math.min(100,Math.max(1,Number(s.npcSmsEvery)||2))}" style="width:65px"> RP-ответа</label>
                         <label>Звонки: каждые <input id="gp-set-npccall" class="text_pole" type="number" min="1" max="100" value="${Math.min(100,Math.max(1,Number(s.npcCallEvery)||12))}" style="width:65px"> RP-ответов</label>
                     </div>
-                    <small>ИИ ищет естественный повод в прямых и косвенных событиях RP, но может решить никому не писать. Только существующие контакты с установленной связью; без звука и без инструкций в основной чат. Переключатель «Приостановить входящие» отключает инициативу.</small>
+                    <div class="gp-settings-checks">
+                    ${[['livingRandom','Случайный интервал 1–2 хода'],['livingGroups','Групповые переписки'],['livingPrivate','Личные переписки'],['livingPhotos','Фотографии из жизни'],['livingShares','Репосты соцсетей'],['livingMemes','Мемы из интернета (Wikimedia)']].map(([key,label])=>`<label class="checkbox_label"><input type="checkbox" data-living-key="${key}" ${s[key]!==false?'checked':''}><span>${label}</span></label>`).join('')}
+                    </div>
+                    <label>Лимит сообщений <input id="gp-set-livinglimit" type="number" class="text_pole" min="1" max="20" value="${Math.min(20,Math.max(1,Number(s.livingLimit)||8))}"></label>
+                    <small>Проверка не гарантирует новых сообщений. Фото генерируются вручную. Мемы ищутся по открытому каталогу; запрос уходит внешнему сервису.</small>
                 </div>
             </div>
         </details>
@@ -368,6 +372,8 @@ function setupSettingsPanel() {
         getSettings()[key] = value;
         saveSettingsDebounced();
     });
+    $('[data-living-key]').on('change',function(){getSettings()[this.dataset.livingKey]=this.checked;saveSettingsDebounced();});
+    $('#gp-set-livinglimit').on('change',function(){this.value=Math.min(20,Math.max(1,Math.trunc(Number(this.value)||8)));getSettings().livingLimit=Number(this.value);saveSettingsDebounced();});
     $('#gp-set-scam').on('change', function () {
         getSettings().scamEnabled = this.checked;
         saveSettingsDebounced();

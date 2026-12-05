@@ -67,7 +67,14 @@ const defaultSettings = () => ({
     // Спам/мошенники: редкие скам-смс с незнакомых номеров (кулдаун ~35 мин)
     scamEnabled: true,
     npcInitiativeEnabled: true,
-    npcSmsEvery: 3, // new, non-phone RP replies between opportunities
+    livingRandom: true,
+    livingGroups: true,
+    livingPrivate: true,
+    livingPhotos: true,
+    livingShares: true,
+    livingMemes: true,
+    livingLimit: 8,
+    npcSmsEvery: 2, // new, non-phone RP replies between opportunities
     npcCallEvery: 12, // incoming calls are rarer than texts
 
     // Картинко-расширение: '' = АВТООПРЕДЕЛЕНИЕ (ищем среди установленных
@@ -1581,15 +1588,18 @@ function scanChatUncached() {
     // contact with an established number exchange when the event was created.
     const initiativeRecords = getMeta().npcInitiative?.messages || [];
     for (const item of initiativeRecords) {
-        if (!item || typeof item !== 'object' || !item.contactKey || !item.text) continue;
-        const key = resolveContactKey(item.contactKey);
-        if (!key || !contacts.has(key)) continue;
+        if (!item || typeof item !== 'object' || !item.contactKey || !(item.text || item.photoDesc || item.shot || item.img)) continue;
+        const group=String(item.contactKey).startsWith('group:');
+        const key=group?String(item.contactKey):resolveContactKey(item.contactKey);
+        const g=group?meta.groups.find(g=>'group:'+keyOf(g.name)===key):null;
+        if(!key||!(group?(g||threads.has(key)):contacts.has(key)))continue;
         const index = Number.isInteger(item.idx) ? item.idx : 0;
         pushMsg(key, {
-            dir:'in', text:String(item.text).slice(0,1200), idx:index,
+            dir:'in', text:String(item.text||'').slice(0,1200), idx:index,
+            from:item.from||undefined, photoDesc:item.photoDesc||undefined, photoGenDesc:item.photoEdit||undefined, useLatestOutfit:item.useLatestOutfit, reactions:item.reactions, shot:item.shot||undefined, img:item.img||undefined,
             tagStart: Number(item.tagStart) || 100000,
-            time:null, source:'npc-initiative', initiativeId:item.id,
-        });
+            time:null, source:'npc-initiative', initiativeId:item.id, eventId:item.id, mediaSource:item.mediaSource,
+        },g?.name||threads.get(key)?.name||null);
     }
 
 
