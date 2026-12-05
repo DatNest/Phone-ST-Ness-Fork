@@ -12,6 +12,23 @@ import { registerIncomingPhoneCall } from './calls.js';
 import { eligibleInitiativeContact, selectNpcDecision, npcMessagesSimilar } from './npc-initiative-core.js';
 
 const inProgress=new WeakSet();
+async function findReactionImage(query,used){
+    if(!query||!String(query).trim())return null;
+    // Public, read-only media catalog; send generic keywords only, never RP history.
+    const url=new URL('https://commons.wikimedia.org/w/api.php');
+    url.search=new URLSearchParams({action:'query',generator:'search',gsrsearch:String(query).slice(0,100)+' filetype:bitmap',gsrnamespace:'6',gsrlimit:'10',prop:'imageinfo',iiprop:'url|mime',iiurlwidth:'640',format:'json',origin:'*'}).toString();
+    try{
+        const response=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(6000)});
+        if(!response.ok)return null;
+        const data=await response.json();
+        for(const page of Object.values(data.query?.pages||{})){
+            const info=page.imageinfo?.[0],src=info?.thumburl||info?.url;
+            if(!src||!/^https:\/\/upload\.wikimedia\.org\//i.test(src)||!/^image\/(jpeg|png|gif|webp)$/.test(info.mime||'')||used.has(src))continue;
+            return {src,source:'https://commons.wikimedia.org/?curid='+page.pageid};
+        }
+    }catch(error){console.debug('[GlassPhone] reaction search unavailable',error);}
+    return null;
+}
 function RP(){return SillyTavern.getContext()?.chat||[];}
 function hash(s){let h=2166136261;for(const c of String(s||''))h=Math.imul(h^c.charCodeAt(0),16777619);return (h>>>0).toString(36);}
 function latestRpReply() {
@@ -118,18 +135,22 @@ export async function handleNpcInitiativeTurn(api={}) {
         // manufacture a user's RP turn or inject a tel:sms ghost message.
         const fresh=getThreadList().find(c=>c.key===contact.key);
         if(!fresh)return;
-        const replies=await generateLivingConversation(fresh,{storyTime:storyTime(),limit:Math.min(20,Math.max(1,Number(settings.livingLimit)||8)),photos:settings.livingPhotos!==false,shares:settings.livingShares!==false});
+        const replies=await generateLivingConversation(fresh,{storyTime:storyTime(),limit:Math.min(20,Math.max(1,Number(settings.livingLimit)||8)),photos:settings.livingPhotos!==false,shares:settings.livingShares!==false,memes:settings.livingMemes!==false});
         if(getMeta()!==meta || !phoneActivityAllowed(activityVersion) || !settings.npcInitiativeEnabled || RP()[current.index]!==expected)return;
         const live=availableContacts(kind).find(c=>c.key===contact.key);if(!live)return;
-        let added=0;
+        let added=0, memeAttempts=0;
+        const used=new Set(state.messages.map(m=>m.img).filter(Boolean));
         for(const reply of replies){
             if(live.isGroup&&!live.members.some(n=>resolveContactKey(n)===resolveContactKey(reply.from)))continue;
-            if(reply.text&&!reply.photo&&!reply.share&&live.messages.slice(-12).some(m=>m.dir==='in'&&resolveContactKey(m.from||live.originalName)===resolveContactKey(reply.from)&&npcMessagesSimilar(m.text,reply.text)))continue;
+            if(reply.text&&!reply.photo&&!reply.share&&!reply.meme&&live.messages.slice(-12).some(m=>m.dir==='in'&&resolveContactKey(m.from||live.originalName)===resolveContactKey(reply.from)&&npcMessagesSimilar(m.text,reply.text)))continue;
+            const reaction=reply.meme&&settings.livingMemes!==false&&memeAttempts++<2?await findReactionImage(reply.meme,used):null;
+            if(getMeta()!==meta||!phoneActivityAllowed(activityVersion)||!settings.npcInitiativeEnabled||RP()[current.index]!==expected)return;
+            if(reaction)used.add(reaction.src);
             const shot=livingPostShare(reply.share);
-            if(!reply.text&&!reply.photo&&!shot)continue;
+            if(!reply.text&&!reply.photo&&!shot&&!reaction)continue;
             state.seq++;
-            state.messages.push({id:`npc:${current.signature}:${state.seq}`,contactKey:live.key,idx:current.index,tagStart:100000+state.seq,from:reply.from,text:reply.text,photoDesc:reply.photo,shot});
-            added++;
+            state.messages.push({id:`npc:${current.signature}:${state.seq}`,contactKey:live.key,idx:current.index,tagStart:100000+state.seq,from:reply.from,text:reply.text,photoDesc:reply.photo,shot,img:reaction?.src,mediaSource:reaction?.source});
+            added++;saveMeta();invalidateChatCache();
         }
         if(added){state.messages=state.messages.slice(-500);saveMeta();invalidateChatCache();api.checkNewIncoming?.();api.updateFabBadge?.();if(api.isPhoneOpen?.())api.render?.();}
         return;
