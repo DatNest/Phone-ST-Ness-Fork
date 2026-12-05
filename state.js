@@ -1596,7 +1596,7 @@ function scanChatUncached() {
         const index = Number.isInteger(item.idx) ? item.idx : 0;
         pushMsg(key, {
             dir:'in', text:String(item.text||'').slice(0,1200), idx:index,
-            from:item.from||undefined, photoDesc:item.photoDesc||undefined, shot:item.shot||undefined, img:item.img||undefined,
+            from:item.from||undefined, photoDesc:item.photoDesc||undefined, photoGenDesc:item.photoEdit||undefined, useLatestOutfit:item.useLatestOutfit, reactions:item.reactions, shot:item.shot||undefined, img:item.img||undefined,
             tagStart: Number(item.tagStart) || 100000,
             time:null, source:'npc-initiative', initiativeId:item.id, eventId:item.id, mediaSource:item.mediaSource,
         },g?.name||threads.get(key)?.name||null);
