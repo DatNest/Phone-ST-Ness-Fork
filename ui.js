@@ -2180,6 +2180,14 @@ function renderList(screen) {
 // Перезапись JSON-тега сообщения по позиции (tel:sms или tel:out маркер юзера).
 // После записи позиции соседних тегов устаревают — но render() пересканирует чат.
 async function rewriteSmsTag(m, t, mutate) {
+    if(m.initiativeId){
+        const record=getMeta().npcInitiative?.messages?.find(item=>item.id===m.initiativeId);
+        if(!record)return false;
+        const draft={...record,photo:record.photoDesc};
+        mutate(draft);
+        record.img=draft.img;record.photoDesc=draft.photo||record.photoDesc;record.photoEdit=draft.photoEdit;record.useLatestOutfit=draft.useLatestOutfit;record.reactions=draft.reactions;
+        saveMeta();invalidateChatCache();return true;
+    }
     try {
         if(m.rpMarked){if(!updateMarkedSmsAttachment(m,mutate))return false;await saveChatConditional();return true;}
         const ctx = SillyTavern.getContext();
@@ -2321,6 +2329,7 @@ function renderThread(screen) {
         if(photoDescription&&phoneOutfitAvailable())media+=`<div class="gp-mms-outfit" data-mms-outfit="${mi}">${outfitCheckboxHtml(m.useLatestOutfit===true,busy)}</div>`;
         // В группе подписываем отправителя входящих — КАЖДОМУ свой цвет
         // (тот же хэш, что у аватара-градиента → цвет ника совпадает с аватаром)
+        if(m.mediaSource&&/^https:\/\/commons\.wikimedia\.org\/\?curid=\d+$/.test(m.mediaSource))media+='<a class="gp-shot-head" href="'+esc(m.mediaSource)+'" target="_blank" rel="noopener noreferrer">Wikimedia Commons ↗</a>';
         const groupSender=t.isGroup&&m.dir==='in'&&m.from?senderInfo(m.from):null;
         const senderLabel=groupSender?`<div class="gp-bubble-sender gp-group-sender">${avatarHtml(groupSender.name,groupSender.avatar,'gp-avatar gp-group-sender-avatar')}<span>${esc(groupSender.name)}</span></div>`:'';
         const groupStyle=groupSender?.palette?` style="--gp-member-bg:${groupSender.palette.background};--gp-member-ink:${groupSender.palette.ink};--gp-member-border:${groupSender.palette.border}"`:'';
@@ -2837,6 +2846,7 @@ async function doRegen(key) {
     if (!last) return;
     if(last.groupEvent){await reactToGroupEvent(key,last.groupEvent);return;}
     // Rewriting an RP quotation as a phone tag would damage story text.
+    if(last.initiativeId){toast('Самостоятельное сообщение NPC. Новая активность появится в следующих ходах.','fa-circle-info');return;}
     if (last.rpInferred) { toast('Это SMS из RP. Для другого текста измени исходный RP-пост.', 'fa-circle-info'); return; }
     const ctx = SillyTavern.getContext(), source = ctx.chat?.[last.idx];
     const batch = last.dir === 'in' ? thread.messages.filter(message => message.dir === 'in' && message.idx === last.idx) : [];
@@ -7012,6 +7022,11 @@ async function removeChatMessage(ctx, idx) {
 }
 
 async function deleteSmsFromChat(msg) {
+    if(msg.initiativeId){
+        const state=getMeta().npcInitiative;if(!state?.messages)return false;
+        state.messages=state.messages.filter(item=>item.id!==msg.initiativeId);
+        saveMeta();invalidateChatCache();return true;
+    }
     try {
         const ctx = SillyTavern.getContext();
         const chatMsg = ctx?.chat?.[msg.idx];
