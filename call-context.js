@@ -92,7 +92,7 @@ export function loreText(result){
     if(!values.some(Boolean))values.push(result?.worldInfoString);
     return [...new Set(values.filter(Boolean))].join('\n');
 }
-export async function buildPhoneConversationContext(contact,{medium='call',transcript=[],utterance='',includeSms=true,members=[]}={}){
+export async function buildPhoneConversationContext(contact,{medium='call',transcript=[],utterance='',includeSms=true,members=[],handoff=''}={}){
     const ctx=SillyTavern.getContext(),root=getMeta(),key=resolveContactKey(contact.key||contact.name),thread=getThread(key);
     const activityVersion=getSettings().phoneActivityVersion;
     const check=()=>{
@@ -101,8 +101,8 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     };
     check();
     const original=contactOriginalName(key,contact.originalName||contact.name),label=thread?.name||contact.name||original;
-    const actors=members.length?members:[original];
-    const items=characterCards(ctx,key,members).filter(item=>!item.recipient||!hasExplicitCharacterCard(root,resolveContactKey(cardName(item.card)),ctx)),cards=items.map(item=>({item,fields:fieldsFor(ctx,item)}));
+    const actors=handoff?[original,handoff]:members.length?members:[original];
+    const items=characterCards(ctx,key,handoff?actors:members).filter(item=>!item.recipient||!hasExplicitCharacterCard(root,resolveContactKey(cardName(item.card)),ctx)),cards=items.map(item=>({item,fields:fieldsFor(ctx,item)}));
     const sub=text=>substitute(ctx,text,ctx.name2||original),history=recentHistory(ctx),summary=memory(ctx);
     let persona='';
     try{persona=ctx.getCharacterCardFields?.()?.persona||sub('{{persona}}');}catch{/* No card API on older hosts. */}
@@ -110,8 +110,8 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     const sms=JSON.stringify(privateThreadTurns(thread?.messages,{user:ctx.name1||'User',peer:original,limit:12}));
     const channel=medium==='sms'?'SMS':medium==='direct'?'INSTAGRAM DIRECT':'PHONE CALL';
     const blocks=[
-        'You are continuing a private roleplay '+channel+' '+(members.length?'in group '+JSON.stringify(original)+'; reply only as its established members '+JSON.stringify(members):'as '+JSON.stringify(original))+'. Use the character definitions and established story events below as canon. Return only the requested app JSON, without adding a roleplay turn.',
-        members.length?'GROUP IDENTITY: '+JSON.stringify(original)+'; members '+JSON.stringify(members)+'. Each member keeps their own voice and knowledge.':
+        'You are continuing a private roleplay '+channel+' '+(handoff?'between two non-player characters '+JSON.stringify(actors):members.length?'in group '+JSON.stringify(original)+'; reply only as its established members '+JSON.stringify(members):'as '+JSON.stringify(original))+'. Use the character definitions and established story events below as canon. Return only the requested app JSON, without adding a roleplay turn.',
+        handoff?'CALL PARTICIPANTS: remote contact '+JSON.stringify(original)+'; local phone holder '+JSON.stringify(handoff)+'. The player explicitly handed over the phone; neither speaker is the player.':members.length?'GROUP IDENTITY: '+JSON.stringify(original)+'; members '+JSON.stringify(members)+'. Each member keeps their own voice and knowledge.':
             'CONTACT IDENTITY: canonical character '+JSON.stringify(original)+'; permanent key '+JSON.stringify(key)+'; saved by the user as '+JSON.stringify(label)+'. The saved name is their personal label for the same person, not a new identity. Know how the user named this contact.',
         cards.map(({item,fields})=>formatCard(fields,item.recipient)).join('\n\n')
     ];
@@ -120,14 +120,14 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     if(summary)blocks.push('=== EXISTING STORY SUMMARY / MEMORY ===\n'+summary);
     if(history.text)blocks.push('=== RECENT ROLEPLAY HISTORY — chronological, up to 40 messages ===\n'+history.text);
     if(includeSms&&thread?.messages.length)blocks.push('=== PRIVATE MESSAGES WITH THIS CONTACT — forwarded excerpts do not grant access to the source chat ===\n'+sms);
-    const activity=phoneActivityContext({actors:members.length?members:[original],excludeThread:medium==='sms'||includeSms?key:'',excludeDirect:medium==='direct',budget:14000});
+    const activity=phoneActivityContext({actors,excludeThread:medium==='sms'||includeSms?key:'',excludeDirect:medium==='direct',budget:14000});
     if(activity)blocks.push(activity);
     if(members.length&&medium!=='sms'&&thread?.notes)blocks.push(groupNotesPrompt(thread));
     let lore='';
     try{
         const {getWorldInfoPrompt}=await import('../../../world-info.js');
         if(typeof getWorldInfoPrompt==='function'){
-            const focus='Private '+channel+' with '+[original,...members].join(', ')+'. '+clip(transcript.slice(-6).map(t=>plain(t.text)).join('\n')+'\n'+plain(utterance),6000);
+            const focus='Private '+channel+' with '+actors.join(', ')+'. '+clip(transcript.slice(-6).map(t=>plain(t.text)).join('\n')+'\n'+plain(utterance),6000);
             const scanData={personaDescription:persona,characterDescription:cards.map(c=>c.fields.description).join('\n'),characterPersonality:cards.map(c=>c.fields.personality).join('\n'),
                 characterDepthPrompt:cards.map(c=>c.fields.notes).join('\n'),scenario:cards.map(c=>c.fields.scenario).join('\n'),creatorNotes:'',trigger:'normal'};
             const messages=[focus,...history.messages.slice().reverse()];
@@ -139,6 +139,7 @@ export async function buildPhoneConversationContext(contact,{medium='call',trans
     if(lore)blocks.push('=== WORLD / LOREBOOK — relevant activated entries ===\n'+lore);
     const time=getRpDateTime();
     if(time)blocks.push('=== CURRENT IN-WORLD TIME ===\n'+JSON.stringify(time)+'. This is the roleplay clock; do not replace it with the computer date.');
+    if(handoff)blocks.push('HANDOFF PRIVACY: Each speaker knows only their own scenes, private phone activity and words heard during their own possession of the phone. The new holder has no automatic access to earlier portions of this call, or to the player’s private messages. Keep the two voices, knowledge and location separate.');
     blocks.push('KNOWLEDGE AND CONTINUITY: The story history is author context, not a public news feed. Remember scenes this participant personally lived through, including private conversations, established relationships, commitments and recent shared events. Do not treat the recipient as an outsider to their own story. Facts about absent people, private thoughts and other phone threads are not automatically known. Own app history is supplied separately; forwarded excerpts reveal only the attached lines. When another character’s card supplies background, do not adopt that character’s identity. Never invent a past event to fill missing context.');
     logReq('контекст '+channel,'карточки: '+cards.length+' · история: '+history.count+' сообщ. · память: '+(summary?'да':'нет')+' · лорбук: '+lore.length+' симв. · память телефона: '+activity.length+' симв.');
     return blocks.filter(Boolean).join('\n\n');

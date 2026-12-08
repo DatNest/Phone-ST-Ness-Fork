@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {callSpeaker,callTurnText,callTurnsForActor,validateDelegatedTurns} from '../call-transcript.js';
+const identity=v=>String(v||'').toLowerCase();
+const call={name:'Lois',transcript:[{role:'user',text:'Hi'},{role:'contact',text:'Hi'},{role:'event',event:'handoff',participant:'Clark'},{role:'delegate',from:'Clark',text:'Hello'},{role:'contact',text:'Deadline?'},{role:'event',event:'return',participant:'Clark'},{role:'user',text:'Bye'}]};
+test('speaker labels',()=>{assert.equal(callSpeaker(call.transcript[0],'Ness','Lois'),'Ness');assert.equal(callSpeaker(call.transcript[3],'Ness','Lois'),'Clark');assert.equal(callSpeaker(call.transcript[4],'Ness','Lois'),'Lois');assert.match(callTurnText(call.transcript[2],true),/Clark/);});
+test('actor-specific call visibility',()=>{assert.deepEqual(callTurnsForActor(call,'Clark',identity),call.transcript.slice(2,6));assert.deepEqual(callTurnsForActor(call,'Lois',identity),call.transcript);assert.deepEqual(callTurnsForActor(call,'Jimmy',identity),[]);});
+test('reject invalid model speakers and unbounded output',()=>{const good={turns:[{speaker:'delegate',text:' Hello '},{speaker:'contact',text:' Hi '}]};assert.deepEqual(validateDelegatedTurns(good,'Clark'),[{role:'delegate',from:'Clark',text:'Hello'},{role:'contact',text:'Hi'}]);assert.throws(()=>validateDelegatedTurns({turns:[{speaker:'user',text:'x'},{speaker:'contact',text:'y'}]},'Clark'));assert.throws(()=>validateDelegatedTurns({turns:[{speaker:'contact',text:'x'},{speaker:'contact',text:'y'}]},'Clark'));assert.throws(()=>validateDelegatedTurns({turns:Array(7).fill(good.turns[0])},'Clark'));});

@@ -64,3 +64,9 @@ Ports notes with drawing/search, CSS palette editor, battery/viewport, calendar/
 ### Ness 2.60.0-ness.23 — local story clock
 
 Default mode reads literal start/end markers for time and optional date in the latest two actual RP posts, including supported raw/ExtBlocks metadata. Numeric 24-hour time only, no AI requests or stale AI cache. Legacy AI/HUD mode is opt-in. Clock settings are extension-wide; values are resolved separately per chat. No artificial clock advancement.
+
+### Ness 2.60.0-ness.40 — hand over the phone
+
+During a connected call, hand the phone to a nearby non-player character by name (suggestions from the current cast/contacts; manual input allowed). Optionally set a topic. The first handoff and each Continue click generate a single bounded exchange (2–6 spoken turns) between the holder and remote contact; Take back restores manual player speech. No background loop, no generated player speech, no new contacts or automatic bank actions in delegated mode. Speaker identities and handoff markers persist in call history, private RP journal and current-call injection. Old call transcripts remain readable. Actor-specific phone activity includes only the portions of calls in which the actor participated.
+
+Source tests: `node --experimental-default-type=module --test tests/call-handoff.test.mjs`.

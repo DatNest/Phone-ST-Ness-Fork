@@ -2,10 +2,12 @@ import { isPhoneAppInstalled } from './state.js';
 import { parsePhoneJson } from './phone-text.js';
 import { openPhoneContactEditor } from './contact-editor.js';
 import { getMeta, saveMeta, getThreadList, getRpDateTime, getPhoneActivityText as getPhoneMessageText, isSmsBlocked, isUserName, getSettings } from './state.js';
-import { generatePhoneCallReply, logSocialToChat, getUserName, getContactAvatar } from './social.js';
+import { generatePhoneCallReply, generateDelegatedPhoneDialogue, logSocialToChat, getUserName, getContactAvatar } from './social.js';
 import { addManualContact, renameContact, keyOf, resolveContactKey, contactOriginalName } from './state.js';
 import { lang } from './i18n.js';
 import { applyPrivateBankEvents } from './bank.js';
+import { callSpeaker, callTurnText } from './call-transcript.js';
+import { narratorMode, roleplayCast } from './narrator-context.js';
 
 const busy=new WeakSet();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,7 +15,7 @@ const L=(ru,en)=>lang()==='en'?en:ru;
 const I=n=>'<i class="fa-solid '+n+'" aria-hidden="true"></i>';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const views=new WeakMap();
-function view(){const m=getMeta();if(!views.has(m))views.set(m,{tab:'recents',digits:'',query:'',selected:'',draft:'',draftCall:''});return views.get(m);}
+function view(){const m=getMeta();if(!views.has(m))views.set(m,{tab:'recents',digits:'',query:'',selected:'',draft:'',draftCall:'',handoffOpen:false});return views.get(m);}
 export function phoneBook(){return getThreadList().filter(t=>!t.isGroup).sort((a,b)=>a.name.localeCompare(b.name,lang()==='en'?'en':'ru'));}
 export function getCalls(){
     const m=getMeta();if(!m.calls||typeof m.calls!=='object')m.calls={history:[],tags:[]};
@@ -40,7 +42,7 @@ function avatar(c){const src=getContactAvatar(c.key||keyOf(c.name));return src?'
 function journal(call){
     if(call.logged)return;call.logged=true;
     const title=getUserName()+(call.direction==='in'?(call.started?' разговаривает по телефону с ':' отклоняет входящий звонок от '):' звонит ')+call.name;
-    const lines=call.transcript.map(t=>(t.role==='user'?getUserName():call.name)+': '+t.text).join('\n').slice(-4500);
+    const lines=call.transcript.map(t=>callSpeaker(t,getUserName(),call.originalName||call.name)+': '+callTurnText(t,lang()==='en')).join('\n').slice(-4500);
     logSocialToChat(title+'. '+(call.status==='ended'?'Разговор завершён ('+fmtDuration(duration(call))+'). ':'Связаться не удалось: '+(call.reason||call.status)+'. ')+lines,{priv:true,marker:'call:'+call.id});
 }
 export function endPhoneCall(id){
@@ -71,7 +73,7 @@ export function acceptPhoneCall(id){
     if (!isPhoneAppInstalled('phone')) return Promise.resolve();if(active())throw new Error(L('Сначала заверши текущий звонок','End your current call first'));const call=findCall(id);if(!call||call.status!=='ringing')return Promise.resolve();call.unread=false;return connect(call,true);}
 export async function speakOnPhone(id,text){
     const root=getMeta(),call=findCall(id);text=String(text||'').trim().slice(0,1500);
-    if(!call||call.status!=='active'||!text||busy.has(call))return;
+    if(!call||call.status!=='active'||call.delegate||!text||busy.has(call))return;
     busy.add(call);call.transcript.push({role:'user',text,at:Date.now()});saveMeta();
     try{
         const reply=await generatePhoneCallReply({key:call.key,name:call.name,originalName:call.originalName,number:call.number,direction:call.direction,reason:call.reason||'',connected:true},call.transcript,text);
@@ -80,6 +82,51 @@ export async function speakOnPhone(id,text){
         saveMeta();
     }catch(e){if(getMeta()===root&&call.status==='active'){call.error=String(e?.message||e).slice(0,200);saveMeta();}}
     finally{busy.delete(call);}
+}
+function handoffCandidates(call){
+    const ctx=SillyTavern.getContext(),group=(ctx.groups||[]).find(g=>String(g.id)===String(ctx.groupId));
+    const cards=(ctx.characters||[]).filter(c=>group?.members?.includes(c.avatar));
+    const names=[...phoneBook().map(c=>c.originalName||c.name),...cards.map(c=>c.name||c.data?.name),...(narratorMode()?roleplayCast().map(c=>c.name):[ctx.name2])];
+    return [...new Map(names.filter(n=>n&&!isUserName(n)&&resolveContactKey(n)!==resolveContactKey(call.key||call.name)).map(n=>[resolveContactKey(n),n])).values()].slice(0,80);
+}
+export function handOffPhone(id,name,topic=''){
+    const call=findCall(id);
+    if(!call||call.status!=='active'||call.delegate||busy.has(call))return false;
+    const raw=String(name||'').trim().slice(0,100);
+    const key=resolveContactKey(raw),delegate=contactOriginalName(key,raw);
+    if(!raw||!key||key.startsWith('group:')||isUserName(raw)||isUserName(delegate)||key===resolveContactKey(call.key||call.name))throw Error(L('Выбери другого персонажа, который находится рядом','Choose another character who is present'));
+    if(/^(?:narrator|нарратор|повествователь|рассказчик|system|assistant)$/iu.test(delegate))throw Error(L('Укажи имя персонажа, не рассказчика','Enter a character, not the narrator'));
+    call.delegate=delegate;call.delegateTopic=String(topic||'').trim().slice(0,600);
+    call.transcript.push({role:'event',event:'handoff',participant:delegate,at:Date.now()});call.error='';saveMeta();
+    return true;
+}
+export function takeBackPhone(id){
+    const call=findCall(id);
+    if(!call||call.status!=='active'||!call.delegate||busy.has(call))return false;
+    call.transcript.push({role:'event',event:'return',participant:call.delegate,at:Date.now()});
+    delete call.delegate;delete call.delegateTopic;call.error='';saveMeta();return true;
+}
+export async function continueDelegatedCall(id){
+    const root=getMeta(),call=findCall(id);
+    if(!call||call.status!=='active'||!call.delegate||busy.has(call))return;
+    const delegate=call.delegate;busy.add(call);call.error='';
+    try{
+        const turns=await generateDelegatedPhoneDialogue({key:call.key,name:call.name,originalName:call.originalName,number:call.number,direction:call.direction},call.transcript,delegate,call.delegateTopic);
+        if(getMeta()!==root||call.status!=='active'||call.delegate!==delegate)return;
+        call.transcript.push(...turns.map(t=>({...t,at:Date.now()})));saveMeta();
+    }catch(e){if(getMeta()===root&&call.status==='active'&&call.delegate===delegate){call.error=String(e?.message||e).slice(0,200);saveMeta();}}
+    finally{busy.delete(call);}
+}
+function renderCallTurn(t,c){
+    if(t.role==='event')return '<p class="gp-call-event"><span>'+esc(callTurnText(t,lang()==='en'))+'</span></p>';
+    return '<p class="'+(t.role==='user'?'gp-call-me':t.role==='delegate'?'gp-call-delegate':'')+'"><small>'+esc(t.role==='user'?L('Ты','You'):callSpeaker(t,getUserName(),c.name))+'</small><span>'+esc(t.text)+'</span></p>';
+}
+function renderCallControls(c,v){
+    const disabled=c.status!=='active'||busy.has(c)?' disabled':'';
+    if(c.delegate)return '<div class="gp-call-handoff-controls"><small>'+esc(L('У телефона: ','On the phone: ')+c.delegate)+'</small><button data-call-continue'+disabled+'>'+I(busy.has(c)?'fa-spinner fa-spin':'fa-comment-dots')+' '+L('Продолжить','Continue')+'</button><button data-call-takeback'+disabled+'>'+I('fa-arrow-left')+' '+L('Забрать трубку','Take back')+'</button></div>';
+    const form='<form id="gp-call-speak"><input id="gp-call-words" maxlength="1500" placeholder="'+L('Что ты говоришь…','What you say…')+'" value="'+esc(v.draft)+'"'+disabled+'><button aria-label="'+L('Сказать','Speak')+'"'+disabled+'>'+I(busy.has(c)?'fa-spinner fa-spin':'fa-microphone')+'</button></form>';
+    if(!v.handoffOpen)return form+'<div class="gp-call-handoff-controls"><button data-call-handoff'+disabled+'>'+I('fa-share')+' '+L('Передать трубку','Hand over phone')+'</button></div>';
+    return form+'<form id="gp-call-handoff-form" class="gp-call-handoff-controls"><label>'+L('Кому передать трубку?','Who is taking the phone?')+'<input name="delegate" list="gp-call-candidates" maxlength="100" required placeholder="'+L('Имя персонажа рядом','Character present with you')+'"'+disabled+'></label><datalist id="gp-call-candidates">'+handoffCandidates(c).map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist><label>'+L('Тема разговора (необязательно)','Topic (optional)')+'<input name="topic" maxlength="600" placeholder="'+L('Модель может выбрать сама','Let the model decide')+'"'+disabled+'></label><button type="submit"'+disabled+'>'+I('fa-share')+' '+L('Передать и начать','Hand over and begin')+'</button><button type="button" data-call-handoff-cancel>'+L('Отмена','Cancel')+'</button></form>';
 }
 function hash(s){let h=0;for(const c of s)h=(Math.imul(h,31)+c.charCodeAt(0))|0;return h.toString(36);}
 // Shared incoming-call transition for explicit RP tags and NPC initiative.
@@ -125,7 +172,7 @@ export function harvestPhoneCalls(){
 export function callsInjectLine(){
     if (!isPhoneAppInstalled('phone')) return '';
     const c=active();if(!c)return '';
-    return '[PHONE CALL IN PROGRESS] '+getUserName()+(c.status==='active'?' is speaking by phone to ':' is waiting for a phone connection with ')+c.name+'. They are not necessarily together. Latest spoken lines: '+c.transcript.slice(-6).map(t=>(t.role==='user'?getUserName():c.name)+': '+t.text).join(' | ').slice(0,2200);
+    return '[PHONE CALL IN PROGRESS] '+(c.delegate||getUserName())+(c.status==='active'?' is speaking by phone to ':' is waiting for a phone connection with ')+(c.originalName||c.name)+'. '+(c.delegate?'The player explicitly handed the phone to '+c.delegate+'. Do not assume the player is speaking or that anyone else overhears. ':'')+'They are not necessarily together. Latest spoken lines: '+c.transcript.slice(-8).map(t=>callSpeaker(t,getUserName(),c.originalName||c.name)+': '+callTurnText(t,true)).join(' | ').slice(-2200);
 }
 export function callsInjectRule() {
     if (!isPhoneAppInstalled('phone')) return '';
@@ -136,12 +183,12 @@ let callTimer=null;
 export function stopPhoneCallTimer(){clearInterval(callTimer);callTimer=null;}
 export function renderPhoneBook(screen,api,onlyBook=false){
     stopPhoneCallTimer();const root=getMeta(),v=view(),calls=getCalls(),current=active(),book=phoneBook();
-    if(current&&v.draftCall!==current.id){v.draft='';v.draftCall=current.id;}
+    if(current&&v.draftCall!==current.id){v.draft='';v.draftCall=current.id;v.handoffOpen=false;}
     if(onlyBook)v.tab='contacts';
     const ringing=calls.history.filter(c=>c.status==='ringing');
     let body='';
     if(current&&!onlyBook){
-        body='<div class="gp-live-call"><div class="gp-call-avatar">'+avatar(current)+'</div><h1>'+esc(current.name)+'</h1><span class="gp-call-status" data-call-status>'+L(current.status==='connecting'?'Соединение…':'Разговор',current.status==='connecting'?'Connecting…':'Connected')+(current.started?' · '+fmtDuration(duration(current)):'')+'</span><div class="gp-call-transcript">'+current.transcript.map(t=>'<p class="'+(t.role==='user'?'gp-call-me':'')+'"><small>'+esc(t.role==='user'?L('Ты','You'):current.name)+'</small><span>'+esc(t.text)+'</span></p>').join('')+'</div>'+(current.error?'<div class="gp-call-error">'+esc(current.error)+'</div>':'')+'<form id="gp-call-speak"><input id="gp-call-words" maxlength="1500" placeholder="'+L('Что ты говоришь…','What you say…')+'" value="'+esc(v.draft)+'" '+(current.status!=='active'||busy.has(current)?'disabled':'')+'><button '+(current.status!=='active'||busy.has(current)?'disabled':'')+'>'+I(busy.has(current)?'fa-spinner fa-spin':'fa-microphone')+'</button></form><button class="gp-call-hangup" data-call-end="'+esc(current.id)+'">'+I('fa-phone-slash')+'</button><small>'+L('Ролевой разговор · реплики вводятся текстом','Roleplay call · type your spoken words')+'</small></div>';
+        body='<div class="gp-live-call"><div class="gp-call-avatar">'+avatar(current)+'</div><h1>'+esc(current.name)+'</h1><span class="gp-call-status" data-call-status>'+L(current.status==='connecting'?'Соединение…':'Разговор',current.status==='connecting'?'Connecting…':'Connected')+(current.started?' · '+fmtDuration(duration(current)):'')+'</span><div class="gp-call-transcript">'+current.transcript.map(t=>renderCallTurn(t,current)).join('')+'</div>'+(current.error?'<div class="gp-call-error">'+esc(current.error)+'</div>':'')+renderCallControls(current,v)+'<button class="gp-call-hangup" data-call-end="'+esc(current.id)+'">'+I('fa-phone-slash')+'</button><small>'+(current.delegate?L('Автодиалог · только по кнопке','Auto dialogue · on demand'):L('Ролевой разговор · реплики вводятся текстом','Roleplay call · type your spoken words'))+'</small></div>';
     }else if(v.tab==='keypad'&&!onlyBook){
         body='<div class="gp-dialer"><input id="gp-dial-number" type="tel" maxlength="40" value="'+esc(v.digits)+'" aria-label="'+L('Номер телефона','Phone number')+'" placeholder=""><div class="gp-dial-keys">'+[['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']].map(x=>'<button data-dial-key="'+x[0]+'"><b>'+x[0]+'</b><small>'+x[1]+'</small></button>').join('')+'</div><div class="gp-dial-bottom"><span class="gp-dial-spacer" aria-hidden="true"></span><button class="gp-call-green" data-dial-call>'+I('fa-phone')+'</button><button data-dial-back aria-label="'+L('Удалить цифру','Delete digit')+'" style="visibility:'+(v.digits?'visible':'hidden')+'">'+I('fa-delete-left')+'</button></div></div>';
     }else if(v.tab==='contacts'||onlyBook){
@@ -172,14 +219,21 @@ export function renderPhoneBook(screen,api,onlyBook=false){
     screen.querySelectorAll('[data-call-history]').forEach(b=>b.onclick=()=>historySheet(screen,findCall(b.dataset.callHistory),api,call));
     if(current){
         screen.querySelector('#gp-call-words')?.addEventListener('input',e=>{v.draft=e.target.value;});
-        screen.querySelector('#gp-call-speak').onsubmit=async e=>{e.preventDefault();const text=v.draft.trim();if(!text||busy.has(current))return;v.draft='';current.error='';const task=speakOnPhone(current.id,text);api.render();await task;if(getMeta()===root){api.changed();api.render();}};
+        const speakForm=screen.querySelector('#gp-call-speak');if(speakForm)speakForm.onsubmit=async e=>{e.preventDefault();const text=v.draft.trim();if(!text||busy.has(current))return;v.draft='';current.error='';const task=speakOnPhone(current.id,text);api.render();await task;if(getMeta()===root){api.changed();api.render();}};
+        screen.querySelector('[data-call-handoff]')?.addEventListener('click',()=>{v.handoffOpen=true;api.render();});
+        screen.querySelector('[data-call-handoff-cancel]')?.addEventListener('click',()=>{v.handoffOpen=false;api.render();});
+        const handoffForm=screen.querySelector('#gp-call-handoff-form');
+        const runDialogue=async()=>{const task=continueDelegatedCall(current.id);api.render();await task;if(getMeta()===root){api.changed();api.render();}};
+        if(handoffForm)handoffForm.onsubmit=async e=>{e.preventDefault();try{if(!handOffPhone(current.id,handoffForm.elements.delegate.value,handoffForm.elements.topic.value))return;v.handoffOpen=false;v.draft='';api.changed();await runDialogue();}catch(err){api.toast(String(err?.message||err));}};
+        screen.querySelector('[data-call-continue]')?.addEventListener('click',runDialogue);
+        screen.querySelector('[data-call-takeback]')?.addEventListener('click',()=>{if(takeBackPhone(current.id)){api.changed();api.render();}});
         const transcript=screen.querySelector('.gp-call-transcript');if(transcript)transcript.scrollTop=transcript.scrollHeight;
         callTimer=setInterval(()=>{if(getMeta()!==root||!screen.querySelector('.gp-phonebook-shell')){stopPhoneCallTimer();return;}const c=findCall(current.id);if(c?.started){const s=screen.querySelector('[data-call-status]');if(s)s.textContent=L('Разговор','Connected')+' · '+fmtDuration(duration(c));}},1000);
     }else if(v.tab==='recents'){const unread=calls.history.some(c=>c.unread&&c.status!=='ringing');if(unread){calls.history.forEach(c=>{if(c.status!=='ringing')c.unread=false;});saveMeta();}}
 }
 function historySheet(screen,c,api,start){
     if(!c)return;const shade=document.createElement('div');shade.className='gp-phonebook-shade';
-    shade.innerHTML='<section class="gp-phonebook-editor gp-call-history-sheet"><header><b>'+esc(c.name)+'</b><button data-call-close>'+I('fa-xmark')+'</button></header><p>'+esc(c.when)+' '+(c.started?fmtDuration(duration(c)):'')+'</p><div class="gp-call-transcript">'+c.transcript.map(t=>'<p><small>'+esc(t.role==='user'?L('Ты','You'):c.name)+'</small><span>'+esc(t.text)+'</span></p>').join('')+(c.reason?'<p>'+esc(c.reason)+'</p>':'')+'</div><button data-redial>'+I('fa-phone')+' '+L('Позвонить снова','Call again')+'</button></section>';
+    shade.innerHTML='<section class="gp-phonebook-editor gp-call-history-sheet"><header><b>'+esc(c.name)+'</b><button data-call-close>'+I('fa-xmark')+'</button></header><p>'+esc(c.when)+' '+(c.started?fmtDuration(duration(c)):'')+'</p><div class="gp-call-transcript">'+c.transcript.map(t=>renderCallTurn(t,c)).join('')+(c.reason?'<p>'+esc(c.reason)+'</p>':'')+'</div><button data-redial>'+I('fa-phone')+' '+L('Позвонить снова','Call again')+'</button></section>';
     screen.appendChild(shade);shade.querySelector('[data-call-close]').onclick=()=>shade.remove();shade.querySelector('[data-redial]').onclick=()=>{shade.remove();start(c);};
 }
 
