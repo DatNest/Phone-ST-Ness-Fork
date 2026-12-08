@@ -6091,3 +6091,12 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone#gp-phone .gp-lock-fingerprint-label{font:500 11px/1.35 system-ui,sans-serif;color:white;background:rgba(22,22,27,.82);padding:3px 8px;border-radius:12px}
 #gp-phone#gp-phone button.gp-lock-hint{background:transparent!important;color:var(--gp-text)!important;border:0!important;box-shadow:none!important;padding:4px 8px!important;margin:0!important;opacity:.85;min-height:24px}
 #gp-phone .gp-lock-unlock-setting{border-top:0;margin-top:0;padding-top:0}
+
+/* Phone handoff: compact, palette-aware call controls. */
+#gp-phone .gp-call-handoff-controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;width:100%;margin-top:8px;font-size:11px}
+#gp-phone .gp-call-handoff-controls button{flex:1;min-width:0;padding:7px 8px;border:1px solid var(--gp-border-soft);border-radius:11px;background:var(--gp-glass);color:var(--gp-text);font-size:11px;line-height:1.3}
+#gp-phone .gp-call-handoff-controls button:disabled{opacity:.5;cursor:default}
+#gp-phone .gp-call-handoff-controls>small,#gp-phone .gp-call-handoff-controls label{width:100%;color:var(--gp-text-dim);font-size:10px}
+#gp-phone .gp-call-handoff-controls label input{display:block;width:100%;box-sizing:border-box;margin:4px 0 0;padding:7px 9px;border:1px solid var(--gp-border-soft);border-radius:9px;color:var(--gp-text);background:var(--gp-glass);font-size:11px}
+#gp-phone .gp-call-transcript .gp-call-event{background:transparent;border:0;text-align:center;padding:3px 4px;color:var(--gp-text-dim);font-size:9px}
+#gp-phone .gp-call-transcript .gp-call-delegate{border-color:color-mix(in srgb,var(--gp-accent-a) 55%,transparent)}
