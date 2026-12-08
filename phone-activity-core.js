@@ -1,4 +1,5 @@
 import {groupMessagesFor} from './group-sms-core.js';
+import {callSpeaker,callTurnText,callTurnsForActor} from './call-transcript.js';
 const arr=v=>Array.isArray(v)?v:[];
 const clean=(v,n=600)=>String(v??'').replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'').replace(/<!--[\s\S]*?-->/g,'').trim().slice(0,n);
 const timestamp=x=>Number(x?.time||x?.ts||x?.at||0)||0;
@@ -128,8 +129,8 @@ function privateActor(root,threads,actor,{identity,enabled,user,excludeThread=''
   }
  }
  if(enabled('phone')){
-  for(const call of arr(root.calls?.history).filter(x=>identity(x.originalName||x.key||x.name)===key).slice(0,3)){
-   events.push({order:timestamp(call),value:{app:'Phone call',status:clean(call.status,40),messages:arr(call.transcript).slice(-8).map(m=>messageRow(m,actor,user))}});
+  for(const call of arr(root.calls?.history).filter(x=>identity(x.originalName||x.key||x.name)===key||arr(x.transcript).some(t=>t.role==='event'&&t.event==='handoff'&&identity(t.participant)===key)).slice(0,3)){
+   events.push({order:timestamp(call),value:{app:'Phone call',status:clean(call.status,40),messages:callTurnsForActor(call,actor,identity).slice(-8).map(m=>({speaker:clean(callSpeaker(m,user,call.originalName||call.name),100),text:clean(callTurnText(m,true),650)}))}});
   }
  }
  if(enabled('discord')){
