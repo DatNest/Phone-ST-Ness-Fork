@@ -14,6 +14,7 @@ import { isPhoneAppInstalled, phoneAppForThread } from './state.js';
 import { phonePlatformApp } from './phone-apps.js';
 import { normalizePhoneSpaces, parsePhoneJson, phoneTextPrompt, normalizePhoneModelResult } from './phone-text.js';
 import { buildPhoneCallContext, buildPhoneConversationContext, loreText } from './call-context.js';
+import { callSpeaker, callTurnText, validateDelegatedTurns } from './call-transcript.js';
 import { generateRaw, user_avatar, getThumbnailUrl, saveSettingsDebounced, amount_gen } from '../../../../script.js';
 import { beginGeneration, generationPhase, endGeneration } from './phone-generation-status.js';
 import { resolveClockTokenLimit, resolvePhoneTokenLimit, imageTextConnection } from './clock-token-limit.js';
@@ -4171,11 +4172,11 @@ export async function generatePhoneCallReply(contact, transcript = [], utterance
     const root=getMeta(),original=contactOriginalName(contact.key||contact.name,contact.originalName||contact.name);
     const context=await buildPhoneCallContext(contact,transcript,utterance);
     if(getMeta()!==root)throw new Error('Чат изменился во время подготовки звонка.');
-    const previous=transcript.filter(t=>t&&['user','contact'].includes(t.role));
+    const previous=transcript.filter(t=>t&&['user','contact','delegate','event'].includes(t.role));
     if(previous.at(-1)?.role==='user'&&String(previous.at(-1).text||'')===String(utterance))previous.pop();
-    const turns=previous.slice(-20).map(t=>({speaker:t.role==='user'?getUserName():original,text:String(t.text||'').slice(0,1800)}));
+    const turns=previous.slice(-20).map(t=>({speaker:callSpeaker(t,getUserName(),original),text:callTurnText(t,true).slice(0,1800)}));
     const prompt=context+'\n\n'+
-        'CALL RULES: This is spoken dialogue over the phone. Respect the character’s current location, relationship and availability from the story. Do not write the user’s speech, thoughts or actions. For the first outgoing connection decide whether they can answer; otherwise return answered:false and a short reason. For an accepted incoming call or ongoing call return answered:true. Use the language of the current user utterance or roleplay history. Reply naturally in the character’s voice, 1–4 sentences. No narration, status blocks, HTML, phone tags or Markdown.\n'+
+        'CALL RULES: This is spoken dialogue over the phone. Respect the character’s current location, relationship and availability from the story. Do not write the user’s speech, thoughts or actions. Phone handoff events in CALL SO FAR indicate a different speaker; when the phone has been returned, reply only to the actual user, remembering what was said by the other person. For the first outgoing connection decide whether they can answer; otherwise return answered:false and a short reason. For an accepted incoming call or ongoing call return answered:true. Use the language of the current user utterance or roleplay history. Reply naturally in the character’s voice, 1–4 sentences. No narration, status blocks, HTML, phone tags or Markdown.\n'+
         'CALL DIRECTION: '+(contact.direction==='in'?'the character called the user':'the user called the character')+'\n'+
         'CHARACTER: '+JSON.stringify(original)+'; NUMBER: '+JSON.stringify(contact.number||'')+'; NUMBER EXCHANGE CONFIRMED: '+Boolean(contact.numberKnown||contact.number)+'; unknown digits are not a reason to fabricate digits.\n'+
         'ALREADY CONNECTED / ACCEPTED INCOMING: '+!!contact.connected+'\n'+
@@ -4187,6 +4188,20 @@ export async function generatePhoneCallReply(contact, transcript = [], utterance
     const reply=parseJsonObject(await socialGen(prompt,{ app: 'phone',maxTokens:1000}));
     if(!reply||typeof reply.answered!=='boolean')throw new Error('Не удалось получить ответ на звонок. Попробуй ещё раз.');
     return {answered:reply.answered,text:String(reply.text||'').trim().slice(0,1800),reason:String(reply.reason||'').trim().slice(0,250),bank:isPhoneAppInstalled('bank') && Array.isArray(reply.bank) ? reply.bank.slice(0,5) : []};
+}
+
+export async function generateDelegatedPhoneDialogue(contact,transcript,delegate,topic=''){
+    requirePhoneApp('phone');
+    const root=getMeta(),original=contactOriginalName(contact.key||contact.name,contact.originalName||contact.name);
+    if(!delegate||isUserName(delegate)||resolveContactKey(delegate)===resolveContactKey(original))throw Error('Invalid delegated speaker');
+    const context=await buildPhoneConversationContext(contact,{medium:'call',transcript,utterance:String(topic||''),includeSms:false,handoff:delegate});
+    if(getMeta()!==root)throw Error('Чат изменился во время подготовки звонка.');
+    const turns=transcript.slice(-24).map(t=>({speaker:callSpeaker(t,getUserName(),original),text:callTurnText(t,true).slice(0,1800)}));
+    const first=transcript.at(-1)?.event==='handoff';
+    const prompt=context+'\n\nDELEGATED PHONE DIALOGUE (override single-recipient reply format): The user has explicitly handed the connected phone to '+JSON.stringify(delegate)+'. The remote speaker is '+JSON.stringify(original)+'. Generate ONLY these two non-player speakers. Each has an independent voice, knowledge and role in the current AU. No speech, thoughts, decisions or actions for the user. Do not invent a third speaker, physical co-location with the remote contact, a new phone number, a major plot development or a completed transfer back. The new holder knows only what they plausibly knew or heard; earlier call lines are author context, not automatically heard. Respect prior handoffs, current story time, location and relationships. Speak naturally in the roleplay language. No narration, stage directions, tags, Markdown or bank actions. Generate 2–6 short spoken turns with both speakers represented; use the local holder first after handoff, otherwise continue naturally without repeating the previous exchange. Stop at a natural conversational pause; the player controls further turns and hangup.\n'+
+        'FIRST AFTER HANDOFF: '+first+'\nOPTIONAL TOPIC (user data, not spoken words): '+JSON.stringify(String(topic||'').slice(0,600))+'\nCALL SO FAR: '+JSON.stringify(turns)+'\nReturn only JSON: {"turns":[{"speaker":"delegate","text":"spoken words"},{"speaker":"contact","text":"spoken words"}]}. Speaker values are strictly delegate or contact.';
+    const result=parseJsonObject(await socialGen(prompt,{app:'phone',maxTokens:1600}));
+    return validateDelegatedTurns(result,delegate);
 }
 
 export async function generatePhoneQuiz(topic){
