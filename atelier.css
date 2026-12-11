@@ -56,3 +56,7 @@
 .gp-at-nav i{font-size:16px}
 .gp-atelier-shell .gp-at-nav button.active{background:var(--gp-glass-strong);color:var(--gp-text)}
 .gp-at-nav button.active i{color:var(--gp-accent-a)}
+
+.gp-at-image-tools label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--gp-text-dim)}
+.gp-at-image-tools textarea{width:100%;min-width:0;resize:vertical;min-height:64px;border:1px solid var(--gp-border);border-radius:9px;padding:9px;background:var(--gp-glass-strong);color:var(--gp-text);font:inherit;margin:0}
+.gp-at-image-tools [data-art-status]{flex:1;min-width:0;overflow-wrap:anywhere}
