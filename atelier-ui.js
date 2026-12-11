@@ -1,6 +1,7 @@
 import {getMeta,saveMeta,phoneActivityAllowed,isPhoneAppInstalled,getSettings} from './state.js';
 import {getBank,fmtMoney} from './bank.js';
-import {getUserName,getUserHandle,compressImage} from './social.js';
+import {getUserName,getUserHandle,compressImage,generatePostImage,cancelImageGen} from './social.js';
+import {chooseImageRepeat} from './phone-image-actions.js';
 import {rpToday} from './plans.js';
 import {getAtelier,atelierMoney,atelierBusy,tickAtelier,createAtelierEntry,replyAtelier,setAtelierOrder,refreshAtelierFeedback} from './atelier.js';
 const views=new WeakMap();
@@ -10,6 +11,7 @@ function money(v){return esc(fmtMoney(v||0));}
 export function renderAtelier(screen,api){
  const owner=getMeta(),s=getAtelier();
  let v=views.get(owner);if(!v){v={tab:'page',detail:'',form:false,settings:false};views.set(owner,v);}
+ if(!v.imageJobs)v.imageJobs=new Map();
  const current=()=>getMeta()===owner&&screen.dataset.phoneView==='atelier'&&api.isOpen();
  const redraw=()=>{if(current()){v.forceRender=true;api.render();}};
  if((v.form||v.settings)&&screen.querySelector('.gp-atelier-shell')&&!v.forceRender)return;
@@ -22,12 +24,31 @@ export function renderAtelier(screen,api){
    catch(e){if(current()&&e?.name!=='AbortError')notice(e);}
    finally{v.running=false;if(!v.form&&!v.settings)redraw();}
  };
+ const drawArt=async(p)=>{
+  if(!p||v.imageJobs.has(p.id)||!current())return;
+  const field=screen.querySelector('[data-art-description]');
+  const description=String(field?.value??p.imgDesc??p.description??'').trim().slice(0,2000);
+  if(!description){api.toast('Добавь описание изображения');return;}
+  p.imgDesc=description;saveMeta();
+  const key='atelier:'+p.id,job={status:'Подготовка…',cancelled:false};v.imageJobs.set(p.id,job);redraw();
+  const draft={id:p.id,kind:'atelier',ak:'user',author:getUserName(),imgDesc:description,caption:'',framing:'Original artwork, faithful to the described medium and composition',image:p.image||null};
+  const version=getSettings().phoneActivityVersion;
+  try{
+   const options=await chooseImageRepeat(draft,key,screen,'atelier',false);
+   if(job.cancelled||!current()||!isPhoneAppInstalled('atelier')||getSettings().phoneActivityVersion!==version)return;
+   const src=await generatePostImage(draft,status=>{job.status=String(status||'Рисую…');if(current()&&v.detail===p.id){const el=screen.querySelector('[data-art-status]');if(el)el.textContent=job.status;}},key,{...options,phoneApp:'atelier',useLatestOutfit:false});
+   if(job.cancelled||getMeta()!==owner||!isPhoneAppInstalled('atelier')||getSettings().phoneActivityVersion!==version||!s.entries.includes(p))return;
+   if(typeof src!=='string'||!src)throw Error('Пустой результат генерации');
+   p.image=src;saveMeta();if(current())api.toast('Изображение готово','fa-check');
+  }catch(e){if(current()&&!job.cancelled&&!['AbortError','ImageGenCancelled'].includes(e?.name))notice(e);}
+  finally{v.imageJobs.delete(p.id);if(!v.form&&!v.settings&&v.detail===p.id)redraw();}
+ };
  const go=(tab)=>{v.tab=tab;v.detail='';v.form=false;v.settings=false;redraw();};
  const kindName={post:'Публикация',adopt:'Адопт',ych:'YCH',digital:'Цифровой товар'};
  const person=name=>name==='user'?getUserName():name||'Подписчики';
  const total=Object.values(s.income).reduce((a,b)=>a+(Number(b)||0),0);
  const avatar=(name)=>`<span class="gp-at-avatar">${esc((name||'?').slice(0,1).toUpperCase())}</span>`;
- const media=p=>p.image?`<img class="gp-at-art" src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">`:`<div class="gp-at-placeholder">${icon('image')}<span>${esc(p.description.slice(0,90)||'Работа')}</span></div>`;
+ const media=p=>p.image?`<img class="gp-at-art" src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">`:`<div class="gp-at-placeholder">${icon('image')}<span>${esc((p.imgDesc||p.description||'').slice(0,90)||'Работа')}</span></div>`;
  const card=(p,compact=false)=>`<article class="gp-at-card ${compact?'gp-at-compact':''}" data-open="${esc(p.id)}">${media(p)}<div class="gp-at-pad"><small>${esc(kindName[p.kind])}${p.archived?' · Архив':''}</small><b>${esc(p.title)}</b>${compact?'':`<p>${esc(p.description)}</p>`}${p.kind!=='post'?`<div class="gp-at-line"><strong>${money(p.price)}</strong><small>${p.stock===0?'Продано':p.stock>0?'Осталось '+p.stock:'В продаже'}</small></div>`:''}<div class="gp-at-line gp-at-meta"><span>${icon('heart')} ${p.likes||0}</span><span>${icon('comment')} ${p.comments?.length||0}</span>${p.tips?`<span>${icon('mug-hot')} ${money(p.tips)}</span>`:''}</div></div></article>`;
  const inputMoney=(name,value)=>`<input name="${name}" type="number" min="0" max="1000000000" step="any" value="${esc(value||0)}">`;
  const typeLabels={attention:'Реакция на работу',sale:'Покупка',tip:'Чаевые',subscribe:'Новый подписчик',renew:'Продление подписок',request:'Новая заявка',complete:'Заказ выполнен'};
@@ -35,11 +56,11 @@ export function renderAtelier(screen,api){
  if(v.settings){
   content=`<form class="gp-at-form" data-settings><h3>Моя страница</h3><label>Название<input name="name" maxlength="80" value="${esc(s.name||getUserName())}"></label><label>Описание<textarea name="bio" maxlength="500" rows="3">${esc(s.bio||'')}</textarea></label><h3>Доход и деятельность</h3><label>Тип заказов<input name="serviceTitle" maxlength="80" placeholder="Например, портрет персонажа" value="${esc(s.serviceTitle||'')}"></label><label>Цена заказа · ${money(0)}${inputMoney('servicePrice',s.servicePrice)}</label><label>Обычные чаевые (0 = отключено)${inputMoney('tip',s.tip)}</label><label>Подписка / игровой месяц (0 = отключено)${inputMoney('fee',s.fee)}</label><label>Выполнение заказов<select name="mode">${[['manual','Ручное'],['semi','После принятия — по игровому времени'],['auto','За кадром']].map(([k,t])=>`<option value="${k}" ${s.mode===k?'selected':''}>${t}</option>`).join('')}</select></label><label>Срок работы, игровых дней<input name="workDays" type="number" min="1" max="30" value="${s.workDays||2}"></label><h3>Цель поддержки</h3><label>Название<input name="goalTitle" maxlength="80" value="${esc(s.goalTitle||'')}"></label><label>Сумма цели${inputMoney('goalAmount',s.goalAmount)}</label><label class="gp-at-check"><input name="auto" type="checkbox" ${s.auto?'checked':''}> Активность при открытии приложения</label><label class="gp-at-check"><input name="tipsEnabled" type="checkbox" ${s.tipsEnabled?'checked':''}> Чаевые</label><label class="gp-at-check"><input name="salesEnabled" type="checkbox" ${s.salesEnabled?'checked':''}> Автоматические продажи</label><small>Без установленной даты RP периодические платежи не начисляются. Суммы задаются в валюте банка. Автоматический режим не пишет посты за персону.</small><button class="gp-at-primary" type="submit">Сохранить</button></form>`;
  }else if(v.form){
-  content=`<form class="gp-at-form" data-create><h3>Новая работа</h3><label>Тип<select name="kind">${Object.entries(kindName).map(([k,t])=>`<option value="${k}" ${v.tab==='shop'&&k==='adopt'?'selected':''}>${t}</option>`).join('')}</select></label><label>Название<input name="title" required maxlength="100" placeholder="Лесной почтальон"></label><label>Описание / подпись<textarea name="description" rows="4" maxlength="1200" placeholder="Что нарисовано или сделано?"></textarea></label><label>Изображение<input name="image" type="file" accept="image/*"></label><label data-price>Цена${inputMoney('price',0)}</label><label data-stock>Слоты YCH<input name="stock" type="number" min="1" max="50" value="1"></label><button class="gp-at-primary" type="submit">${icon('plus')} Опубликовать</button><small>Можно оставить только описание работы. Уникальный адопт имеет один экземпляр.</small></form>`;
+  content=`<form class="gp-at-form" data-create><h3>Новая работа</h3><label>Тип<select name="kind">${Object.entries(kindName).map(([k,t])=>`<option value="${k}" ${v.tab==='shop'&&k==='adopt'?'selected':''}>${t}</option>`).join('')}</select></label><label>Название<input name="title" required maxlength="100" placeholder="Лесной почтальон"></label><label>Описание / подпись<textarea name="description" rows="4" maxlength="1200" placeholder="Что нарисовано или сделано?"></textarea></label><label>Описание изображения для генерации<textarea name="imgDesc" rows="3" maxlength="2000" placeholder="Что изображено, стиль, композиция, детали…"></textarea></label><label>Или загрузить готовое изображение<input name="image" type="file" accept="image/*"></label><label data-price>Цена${inputMoney('price',0)}</label><label data-stock>Слоты YCH<input name="stock" type="number" min="1" max="50" value="1"></label><button class="gp-at-primary" type="submit">${icon('plus')} Опубликовать</button><small>После публикации можно нарисовать работу по описанию, как в других приложениях телефона. Уникальный адопт имеет один экземпляр.</small></form>`;
  }else if(v.detail){
   const p=s.entries.find(x=>x.id===v.detail);
   if(p){
-   content=`${card(p)}<div class="gp-at-line"><h3>Комментарии и отзывы</h3><button data-archive="${esc(p.id)}">${p.archived?'Вернуть':'В архив'}</button></div>${(p.comments||[]).map(c=>`<div class="gp-at-person">${avatar(person(c.author))}<div><b>${esc(person(c.author))}</b>${c.tip?` <small class="gp-at-positive">+${money(c.tip)}</small>`:''}${c.review?' <small>Покупатель</small>':''}<p>${esc(c.text)}</p></div></div>`).join('')||'<div class="gp-at-empty">Пока тихо.</div>'}<form class="gp-at-form" data-reply="${esc(p.id)}"><textarea name="text" rows="2" maxlength="500" placeholder="Ответить..."></textarea><button class="gp-at-primary" type="submit">Ответить</button></form>`;
+   content=`${card(p)}<section class="gp-at-card gp-at-pad gp-at-image-tools"><label>Описание изображения<textarea data-art-description maxlength="2000" rows="3" ${v.imageJobs.has(p.id)?'disabled':''} placeholder="Что изображено, стиль, композиция…">${esc(p.imgDesc||p.description||'')}</textarea></label>${v.imageJobs.has(p.id)?`<div class="gp-at-line"><small data-art-status role="status">${esc(v.imageJobs.get(p.id).status)}</small><button data-action="stop-art">${icon('stop')} Остановить</button></div>`:`<button class="gp-at-primary" data-action="draw-art">${icon(p.image?'arrows-rotate':'wand-magic-sparkles')} ${p.image?'Перерисовать':'Нарисовать'}</button>`}<small>Используются настройки изображений телефона. Генерация не начисляет деньги и не меняет статус продажи.</small></section><div class="gp-at-line"><h3>Комментарии и отзывы</h3><button data-archive="${esc(p.id)}">${p.archived?'Вернуть':'В архив'}</button></div>${(p.comments||[]).map(c=>`<div class="gp-at-person">${avatar(person(c.author))}<div><b>${esc(person(c.author))}</b>${c.tip?` <small class="gp-at-positive">+${money(c.tip)}</small>`:''}${c.review?' <small>Покупатель</small>':''}<p>${esc(c.text)}</p></div></div>`).join('')||'<div class="gp-at-empty">Пока тихо.</div>'}<form class="gp-at-form" data-reply="${esc(p.id)}"><textarea name="text" rows="2" maxlength="500" placeholder="Ответить..."></textarea><button class="gp-at-primary" type="submit">Ответить</button></form>`;
   }else v.detail='';
  }
  if(!v.settings&&!v.form&&!v.detail){
@@ -62,6 +83,9 @@ export function renderAtelier(screen,api){
  const form=screen.querySelector('[data-create]');
  if(form){const update=()=>{const k=form.elements.kind.value;form.querySelector('[data-price]').hidden=k==='post';form.querySelector('[data-stock]').hidden=k!=='ych';};form.elements.kind.onchange=update;update();}
  const shell=screen.querySelector('.gp-atelier-shell');
+ const artField=shell.querySelector('[data-art-description]');
+ if(artField)artField.addEventListener('input',()=>{if(current()){const p=s.entries.find(x=>x.id===v.detail);if(p){p.imgDesc=artField.value.slice(0,2000);}}});
+ if(artField)artField.addEventListener('change',()=>{if(current())saveMeta();});
  shell.addEventListener('click',e=>{
   const b=e.target.closest('[data-action],[data-tab],[data-open],[data-order],[data-archive]');if(!b||!current())return;
   if(b.dataset.tab){v.resetScroll=true;go(b.dataset.tab);return;}
@@ -72,6 +96,8 @@ export function renderAtelier(screen,api){
    case 'back':if(v.detail||v.form||v.settings)go(v.tab);else api.home();break;
    case 'new':v.form=true;v.settings=false;v.detail='';v.resetScroll=true;redraw();break;
    case 'settings':v.settings=true;v.form=false;v.detail='';v.resetScroll=true;redraw();break;
+   case 'draw-art':drawArt(s.entries.find(x=>x.id===v.detail));break;
+   case 'stop-art':{const job=v.imageJobs.get(v.detail);if(job){job.cancelled=true;job.status='Останавливаю…';cancelImageGen('atelier:'+v.detail);redraw();}break;}
    case 'bank':api.bank();break;
    case 'refresh':if(v.form||v.settings){api.toast('Сначала сохрани изменения');return;}refresh(true);break;
   }
@@ -89,7 +115,7 @@ export function renderAtelier(screen,api){
    if(f.hasAttribute('data-create')){
     const submit=f.querySelector('[type=submit]');submit.disabled=true;
     try{const file=fd.get('image');const image=file?.size?await compressImage(file,720,.78):null;if(!current()||!f.isConnected)return;
-     const p=createAtelierEntry({kind:fd.get('kind'),title:fd.get('title'),description:fd.get('description'),price:fd.get('price'),stock:fd.get('stock'),image});v.form=false;v.detail=p.id;v.resetScroll=true;redraw();if(s.auto)refresh(false);
+     const p=createAtelierEntry({kind:fd.get('kind'),title:fd.get('title'),description:fd.get('description'),imgDesc:fd.get('imgDesc'),price:fd.get('price'),stock:fd.get('stock'),image});v.form=false;v.detail=p.id;v.resetScroll=true;redraw();if(s.auto)refresh(false);
     }finally{submit.disabled=false;}return;
    }
    if(f.dataset.reply){replyAtelier(f.dataset.reply,fd.get('text'));redraw();}
