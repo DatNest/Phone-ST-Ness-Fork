@@ -6,7 +6,7 @@ export function applyAppSurface(screen,view){
         layer?.remove();phone.classList.remove('gp-app-surface-active');phone.style.removeProperty('--gp-app-chrome-ink');return;
     }
     if(!layer){layer=document.createElement('div');layer.className='gp-app-surface-layer';layer.setAttribute('aria-hidden','true');phone.prepend(layer);}
-    const root=screen.querySelector('.gp-store,.gp-instagram-shell,.gp-igst-viewer,.gp-channels-list,.gp-wallet,.gp-dc-skin,.gp-twch-skin,.gp-web-shell,.gp-maps-shell,.gp-market-home,.gp-shop-catalog');
+    const root=screen.querySelector('.gp-atelier-shell,.gp-store,.gp-instagram-shell,.gp-igst-viewer,.gp-channels-list,.gp-wallet,.gp-dc-skin,.gp-twch-skin,.gp-web-shell,.gp-maps-shell,.gp-market-home,.gp-shop-catalog');
     const theme=getComputedStyle(phone), surface=root?getComputedStyle(root):null;
     const color=surface?.backgroundColor;
     const transparent=!color||color==='transparent'||/rgba\([^)]*,\s*0\s*\)$/.test(color)||/\/\s*0\s*\)$/.test(color);
