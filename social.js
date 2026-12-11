@@ -3306,6 +3306,7 @@ function npcNamesLine(searchIn, promptText = null) {
 }
 
 function buildImagePrompt(post, { anonymous = false, allowChar = false } = {}) {
+    if(post.kind==='atelier')return [post.framing,post.imgDesc,'Depict the artwork itself, not a photograph of the artist, their device, a social-media interface or an exhibition mockup unless explicitly requested.'].filter(Boolean).join('. ')+npcNamesLine(post.imgDesc||'',post.imgDesc||'');
     if(post.kind==='shop')return [post.framing,post.imgDesc].filter(Boolean).join('. ');
     const st = getSettings();
     const parts = [];
@@ -3346,18 +3347,19 @@ function buildImagePrompt(post, { anonymous = false, allowChar = false } = {}) {
 // NAI не понимает короткие описания на русском — нужны теги вида 1girl, solo,
 // long hair, ... Конвертируем сцену одним текстовым запросом.
 async function sceneToBooruTags(post, { anonymous, imageContext = '' }) {
+    const artwork=post.kind==='atelier';
     const productOnly=post.kind==='shop'&&!post.tryOn;
     const scene = post.imgDesc || post.caption || `photo posted by ${post.author}`;
     const nsfw = post.kind === 'of'
         ? 'This is adult NSFW content — include explicit danbooru tags matching the scene, do not sanitize.'
         : '';
-    let who = productOnly ? 'Catalog item only. No humans, no faces, no body parts, no portrait. Show the whole described item, its correct color, shape, material and cut.' : anonymous
+    let who = artwork ? 'This is the actual creative work, not a photo of its creator. Follow the described art medium, style and subjects; no extra person, device, interface or mockup. A creature, landscape, object or abstract artwork need not contain humans.' : productOnly ? 'Catalog item only. No humans, no faces, no body parts, no portrait. Show the whole described item, its correct color, shape, material and cut.' : anonymous
         ? 'The subject is a random stranger — use generic appearance tags, NOT any specific named main character.'
         : '';
     if (post.mms) {
         who += ` The photo was taken and sent by ${post.author}; the recipient ${getUserName()} is NOT in the frame — do not add tags describing them unless the scene explicitly includes them.`;
     }
-    if (post._behindCamera) {
+    if (post._behindCamera && !artwork) {
         who += ` ${post._cameraName || post.author || getUserName()} is behind the camera; depict only subjects described in the scene.`;
     }
     const prompt = `Convert this scene into ONE line of English Danbooru-style image tags for an anime image model (NovelAI).
@@ -3366,7 +3368,7 @@ ${post.kind==='shop'?`Literal product name: ${post.productName||scene}. Product 
 ${imageContext ? `\nAppearance and object details from the image extension (use only for subjects actually in this scene):\n${imageContext}\nPreserve these established details when converting the scene to tags.\n` : ''}
 
 Rules:
-${productOnly?'- Start with no humans, still life, product focus. Do not add 1girl, 1boy, portrait, hair or facial features. Then describe the exact object, color, material, shape, full item and background.':'- Start with subject count (1girl / 1boy / 2girls / 1girl 1boy / etc.), add "solo" if only one person. Then: appearance, clothing, pose, expression, setting/background, lighting.'}
+${artwork?'- Start with the actual subject count and type only when appropriate. For nonhuman subjects, objects, landscapes or abstract works do not force human tags. Include the described art medium, visual style, composition, colors, and design details.':productOnly?'- Start with no humans, still life, product focus. Do not add 1girl, 1boy, portrait, hair or facial features. Then describe the exact object, color, material, shape, full item and background.':'- Start with subject count (1girl / 1boy / 2girls / 1girl 1boy / etc.), add "solo" if only one person. Then: appearance, clothing, pose, expression, setting/background, lighting.'}
 ${post.kind==='shop'&&post.tryOn?'- This is a clothing fitting on the specified persona. Preserve provided face/hair/body traits; the catalog item replaces their old outfit. Frame the garment and body wearing it; no cropped face portrait.':''}
 - End with quality tags (masterpiece, best quality, highly detailed).
 - Comma-separated, lowercase, ENGLISH ONLY, tags NOT sentences, no Russian, no explanations.
@@ -3489,7 +3491,7 @@ async function _generatePostImage(post, onStatus = null, signal = null, cancelKe
     const nvSettings = (typeof mod.settings?.getSettings === 'function') ? mod.settings.getSettings() : null;
 
     const st = getSettings();
-    const isShop=post.kind==='shop';
+    const isShop=post.kind==='shop',isArtwork=post.kind==='atelier';
     const blockKey = st.imageGenBlockKey || '';
     const sourceSettings=structuredClone(nvSettings||imgBucket()||{}),phoneProfile=_imgProfile(st.imageGenProfileId);
     if(phoneProfile)for(const [key,value]of Object.entries(phoneProfile))if(key!=='id'&&key!=='name'&&key in sourceSettings)sourceSettings[key]=value;
@@ -3501,7 +3503,7 @@ async function _generatePostImage(post, onStatus = null, signal = null, cancelKe
     if(isShop&&post.tryOn&&!tryOnAvatar&&!personaTags)throw new Error('Для примерки нужны теги внешности персоны в картинкорасширении или её аватарка и модель с поддержкой референсов.');
     const isUserPost = post.ak === 'user';
     const isContactPost = typeof post.ak === 'string' && post.ak.startsWith('contact:');
-    const contactSubjects=isShop?[]:contactImageSubjects(post,getContactAvatar);
+    const contactSubjects=isShop?[]:contactImageSubjects(isArtwork?{...post,caption:'',author:''}:post,getContactAvatar);
     const contactRefsSupported=contactSubjects.some(item=>item.src)&&await imageProviderSupportsReferences(mod,sourceSettings);
     const contactBooru=contactSubjects.length>0&&(st.imgTagMode||/novelai|nai-diffusion/i.test(sourceSettings.apiType+' '+useModel));
     const contactOverrides=contactSubjects.filter(item=>contactRefsSupported||item.appearance||item.tags);
@@ -3512,7 +3514,7 @@ async function _generatePostImage(post, onStatus = null, signal = null, cancelKe
     // (\b не работает с кириллицей — ручные границы)
     const selfDesc = `${post.imgDesc || ''} ${post.caption || ''}`.trim();
     const SELF_RE = /(^|[^а-яёa-z0-9])(я|мы|меня|себя|себе|собой|селфи|selfie|me|myself|we)(?=$|[^а-яёa-z0-9])/i;
-    const userInFrame = !!(isShop&&post.tryOn) || isUserPost && (
+    const userInFrame = isArtwork ? textMentionsName(post.imgDesc||'',getUserName()) : !!(isShop&&post.tryOn) || isUserPost && (
         !post.imgDesc || post.kind === 'of' || !!post.stream
         || textMentionsName(selfDesc, getUserName()) || SELF_RE.test(selfDesc)
     );
