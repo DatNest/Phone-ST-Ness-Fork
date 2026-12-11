@@ -86,12 +86,12 @@ export function createAtelierEntry(data){
  const s=getAtelier();
  if(s.entries.length>=100)throw Error('Достигнут лимит 100 работ. Удали ненужную запись.');
  const kind=['post','adopt','ych','digital'].includes(data.kind)?data.kind:'post';
- const title=String(data.title||'').trim().slice(0,100),description=String(data.description||'').trim().slice(0,1200);
+ const title=String(data.title||'').trim().slice(0,100),description=String(data.description||'').trim().slice(0,1200),imgDesc=String(data.imgDesc||'').trim().slice(0,2000);
  const image=typeof data.image==='string'&&/^data:image\/(jpeg|png|webp);base64,/i.test(data.image)?data.image:null;
- if(!title||(!description&&!image))throw Error('Добавь название и описание или изображение.');
+ if(!title||(!description&&!imgDesc&&!image))throw Error('Добавь название и описание или изображение.');
  const price=kind==='post'?0:atelierMoney(data.price);
  if(kind!=='post'&&!price)throw Error('Укажи цену товара.');
- const p={id:genId(),kind,title,description,image,price,stock:kind==='adopt'?1:kind==='ych'?Math.max(1,Math.min(50,Math.floor(Number(data.stock)||1))):-1,likes:0,sold:0,tips:0,comments:[],day:rpToday(),started:false};
+ const p={id:genId(),kind,title,description,imgDesc,image,price,stock:kind==='adopt'?1:kind==='ych'?Math.max(1,Math.min(50,Math.floor(Number(data.stock)||1))):-1,likes:0,sold:0,tips:0,comments:[],day:rpToday(),started:false};
  s.entries.unshift(p);saveMeta();return p;
 }
 export function replyAtelier(id,text){
@@ -108,7 +108,7 @@ export async function refreshAtelierFeedback(){
  if(!events.length)return 0;
  const tasks=events.map(e=>{
    const p=s.entries.find(x=>x.id===e.target),o=s.orders.find(x=>x.id===e.target),person=s.people.find(x=>x.name===e.author);
-   return {id:e.id,kind:e.kind,author:e.author,voice:person?.voice||'',title:e.title,description:p?.description||o?.brief||'',previous:p?.comments?.slice(-5).map(c=>({author:c.author,text:c.text}))||[]};
+   return {id:e.id,kind:e.kind,author:e.author,voice:person?.voice||'',title:e.title,description:p?[p.description,p.imgDesc].filter(Boolean).join('\n'):o?.brief||'',previous:p?.comments?.slice(-5).map(c=>({author:c.author,text:c.text}))||[]};
  });
  pending.add(owner);
  try{
