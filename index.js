@@ -1,3 +1,4 @@
+import { phoneWardrobeOptions, isPhoneWardrobeMode } from './phone-wardrobe-mode.js';
 import { DEFAULT_IMAGE_DESCRIPTION_LIMIT, normalizeImageDescriptionLimit } from './image-description-limit.js';
 import { isPhoneOnlyClockMessage } from './story-clock-guard.js';
 import { registerPhoneSettings } from './phone-settings.js';
@@ -184,6 +185,7 @@ function setupSettingsPanel() {
                 <label class="gp-settings-field gp-hidden" id="gp-imgcfg-row"><span>Картинко-расширение</span><select id="gp-set-imgcfg" class="text_pole"></select></label>
                 <label class="gp-settings-field"><span>Профиль картинко-расширения</span><select id="gp-set-imgprofile" class="text_pole"></select></label>
                 <label class="gp-settings-field"><span>Стиль картинок телефона</span><select id="gp-set-imgstyle" class="text_pole"></select></label>
+                 <label class="gp-settings-field gp-settings-wide"><span>Источник одежды по умолчанию · SP Imagen</span><select id="gp-set-wardrobe-mode" class="text_pole">${phoneWardrobeOptions(s.imageWardrobeMode)}</select><small>Можно изменить для отдельной картинки. Правила чтения гардероба берутся из актуальных настроек SP Imagen.</small></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Внешний блок для всех картинок телефона</span><span class="gp-settings-control-row"><select id="gp-set-imgblock" class="text_pole"></select><button id="gp-imgblock-refresh" class="menu_button gp-settings-icon-button" type="button" title="Обновить список блоков" aria-label="Обновить список блоков"><i class="fa-solid fa-rotate"></i></button></span><small>Блок составляет промпт через свой API. Используются его инструкции, шаблон и контекст. Если выбран блок, отдельный перевод в Booru-теги не запускается.</small></label>
                 <div class="gp-settings-checks gp-settings-wide">
                     <label><input type="checkbox" id="gp-set-square" ${s.imageGenSquare !== false ? 'checked' : ''}><span>Картинки постов — квадрат 1:1</span></label>
@@ -420,6 +422,7 @@ function setupSettingsPanel() {
             btn.find('i').removeClass('fa-spin');
         }
     });
+    $('#gp-set-wardrobe-mode').on('change',function(){const mode=String(this.value);if(isPhoneWardrobeMode(mode)){getSettings().imageWardrobeMode=mode;saveSettingsDebounced();}});
     $('#gp-set-square').on('change', function () {
         getSettings().imageGenSquare = this.checked;
         saveSettingsDebounced();

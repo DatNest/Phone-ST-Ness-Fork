@@ -63,7 +63,7 @@ test('MMS visual corrections preserve original text, sender, and previous image'
     assert.equal(record.photoEdit,undefined);
     assert.equal(normalizeMmsEdit('<!-- -->'),'‹!-- --›');
 });
-test('MMS editing and immediate generation are independent controls',()=>{
+test('MMS editing and generation remain independent; SP Imagen offers a wardrobe source',()=>{
     const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
     const ui=source('ui.js'),actions=source('phone-image-actions.js'),state=source('state.js'),markers=source('rp-sms-markers.js');
     const edit=ui.slice(ui.indexOf("screen.querySelectorAll('[data-mmsedit]')"),ui.indexOf("screen.querySelectorAll('[data-mmsgen]')"));
@@ -73,21 +73,25 @@ test('MMS editing and immediate generation are independent controls',()=>{
     assert.match(edit,/openPhoneSheet\(/);
     assert.match(edit,/applyMmsDescriptionEdit\(j,m,description,getSettings\(\)\)/);
     assert.doesNotMatch(edit,/requestPostImage|chooseImageRepeat|generatePostImage\(/);
-    assert.match(generate,/requestPostImage\(post,status=>/);
+    assert.match(generate,/phoneOutfitAvailable\(\)\?await generatePostImage\(post,statusUpdate/);
+    assert.match(generate,/await requestPostImage\(post,statusUpdate,genKey,\{phoneApp\}\)/);
     assert.match(generate,/imgDesc:mmsImageDescription\(m,getSettings\(\)\)/);
-    assert.doesNotMatch(generate,/chooseImageRepeat|openPhoneSheet|generatePostImage\(/);
+    assert.doesNotMatch(generate,/applyMmsDescriptionEdit\(/);
     assert.doesNotMatch(actions,/editDescription|data-mms-edit/);
     assert.match(state,/entry.photoGenDesc=limitImageDescription\(j.photoEdit,getSettings\(\)\)/);
     assert.match(markers,/prev\?\.photoEdit\?\{photoEdit:prev.photoEdit\}/);
 });
 
-test('MMS has a separate persistent wardrobe choice and immediate generation forwards it',()=>{
+test('MMS preserves legacy wardrobe choices and persists new source modes',()=>{
     const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
     const ui=source('ui.js'),state=source('state.js'),markers=source('rp-sms-markers.js');
     assert.match(ui,/photoDescription&&phoneOutfitAvailable\(\)/);
     assert.match(ui,/data-mms-outfit="\$\{mi\}"/);
-    assert.match(ui,/j\.useLatestOutfit=selected/);
-    assert.match(ui,/useLatestOutfit:phoneOutfitAvailable\(\)&&m\.useLatestOutfit===true/);
+    assert.match(ui,/setPhoneWardrobeMode\(j,selected\)/);
+    assert.match(ui,/wardrobeMode:m\.wardrobeMode,useLatestOutfit:m\.useLatestOutfit/);
+    assert.match(ui,/setPhoneWardrobeMode\(j,mode\)/);
+    assert.match(state,/entry\.wardrobeMode=j\.wardrobeMode/);
+    assert.match(markers,/wardrobeMode:m\.wardrobeMode\?\?match\.wardrobeMode/);
     assert.match(state,/entry\.useLatestOutfit=j\.useLatestOutfit/);
     assert.match(markers,/useLatestOutfit:m\.useLatestOutfit\?\?match\.useLatestOutfit/);
 });

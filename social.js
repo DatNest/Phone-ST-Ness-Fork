@@ -1,3 +1,4 @@
+import { phoneWardrobeMode } from './phone-wardrobe-mode.js';
 import { limitImageDescription, imageDescriptionRule } from './image-description-limit.js';
 import { rpToday } from './plans.js';
 import {phoneActivityContext} from './phone-activity-context.js';
@@ -3088,7 +3089,7 @@ export function randomizeCommenterAvatar(comment, kind = 'portrait') {
 }
 
 // Prepare a stable appearance once; later pictures reuse it without another text call.
-export async function generateContactAvatar(contact,{onStatus=null,cancelKey=null,isCurrent=()=>true,useLatestOutfit=false}={}){
+export async function generateContactAvatar(contact,{onStatus=null,cancelKey=null,isCurrent=()=>true,useLatestOutfit,wardrobeMode}={}){
     const owner=getMeta(),key=resolveContactKey(contact.key||contact.name),name=contact.originalName||contactOriginalName(key,contact.name);
     const current=()=>getMeta()===owner&&isCurrent();
     if(!name||!current())throw new ImageGenCancelled();
@@ -3108,7 +3109,7 @@ Return JSON only, both fields in English: {"appearance":"stable visible appearan
     if(!current())throw new ImageGenCancelled();
     const appearance=String(result?.appearance||'').trim().slice(0,1800),tagList=String(result?.tags||'').split(',').map(value=>value.trim().toLowerCase()).filter(value=>value&&/^[a-z0-9_ ().:+\-/]+$/i.test(value)),tags=[...new Set(tagList)].join(', ').slice(0,1800);
     if(!appearance||tagList.length<3)throw new Error('Не удалось составить внешность и теги контакта. Можно повторить.');
-    const image=await generatePostImage({kind:'avatar',ak:'contact:'+key,author:name,contactAvatarKey:key,contactAppearance:{appearance,tags},preparedImageTags:tags,imgDesc:name+': '+appearance,framing:'portrait, head and shoulders, one person, looking at viewer, simple background, no text, no watermark',aspect:'1:1'},onStatus,cancelKey,{useLatestOutfit});
+    const image=await generatePostImage({kind:'avatar',ak:'contact:'+key,author:name,contactAvatarKey:key,contactAppearance:{appearance,tags},preparedImageTags:tags,imgDesc:name+': '+appearance,framing:'portrait, head and shoulders, one person, looking at viewer, simple background, no text, no watermark',aspect:'1:1'},onStatus,cancelKey,{useLatestOutfit,wardrobeMode});
     if(!current())throw new ImageGenCancelled();
     return {image,appearance,tags};
 }
@@ -3448,6 +3449,29 @@ export function cancelPhoneImageGenerations() {
     for (const controller of phoneImageControllers) controller.abort();
 }
 
+// Same identity candidates for preview and generation. They are hints only;
+// the SP Imagen director still decides which participants are visible.
+function phoneWardrobeRequest(post){
+ const scene=String(post.imgDesc||''),isUser=post.ak==='user',isArtwork=post.kind==='atelier';
+ const contacts=contactImageSubjects(isArtwork?{...post,caption:'',author:''}:post,getContactAvatar);
+ const self=/(^|[^а-яёa-z0-9])(я|мы|меня|себя|себе|собой|селфи|selfie|me|myself|we)(?=$|[^а-яёa-z0-9])/i;
+ const userInFrame=isArtwork?textMentionsName(scene,getUserName()):isUser&&(!scene||post.kind==='of'||post.stream||textMentionsName(scene,getUserName())||self.test(scene));
+ const author=String(post.author||'');
+ const charName=mainCharName(),isContact=String(post.ak||'').startsWith('contact:');
+ const selfie=/селфи|автопортрет|портрет|\bselfie\b|\bportrait\b|head.?and.?shoulders/i.test(scene+' '+(post.framing||''));
+ const knownAuthor=isContact||Boolean(charName&&(keyOf(author)===keyOf(charName)||((post.mms||post.stream)&&textMentionsName(charName,author))));
+ const named=textMentionsName(scene,author);
+ const outside=/(?:behind the camera|not (?:shown|visible)|за кадром|не в кадре)/i.test(scene)&&!selfie;
+ const authorInFrame=!isArtwork&&!isUser&&author&&(!post.blog||named)&&!outside&&(named||post.kind==='avatar'||post.stream||knownAuthor&&(selfie||!isContact||!getContactAvatar(post.ak.slice(8))||contacts.some(item=>item.key===resolveContactKey(post.ak.slice(8)))));
+
+ return {scene,subjects:[...new Set([userInFrame?getUserName():'',authorInFrame?(isContact?contactOriginalName(resolveContactKey(post.ak.slice(8)),author):author):'',...contacts.map(item=>item.name)].filter(Boolean))]};
+}
+export async function previewPhoneWardrobe(post){
+ const bridge=globalThis[Symbol.for('sp-imagen.connect.v1')];
+ if(typeof bridge?.previewWardrobe!=='function')throw Error('Обнови SP Imagen для предпросмотра гардероба.');
+ return bridge.previewWardrobe(phoneWardrobeRequest(post));
+}
+
 export function generatePostImage(post, onStatus = null, cancelKey = null, options = {}) {
     const owner=getMeta(), activityVersion=getSettings().phoneActivityVersion;
     const app=options.phoneApp || post.phoneApp || (post.kind==='avatar'?null:post.stream?'twitch':phonePlatformApp(post.kind || 'ig'));
@@ -3623,11 +3647,16 @@ async function _generatePostImage(post, onStatus = null, signal = null, cancelKe
         requestSettings.overrideImageSize = false;
     }
     const genOptions = { providerSettings: requestSettings };
-    if(options.useLatestOutfit===true&&requestSettings.spiConnect===true&&!isShop){
-        if(requestSettings.spiWardrobe!==true)throw new Error('Обнови SP Imagen для чтения одежды из RP-постов.');
-        genOptions.useLatestOutfit=true;
-        genOptions.wardrobeScene=String(post.imgDesc||'');
-        genOptions.wardrobeSubjects=[...new Set([userInFrame?getUserName():'',!post._behindCamera&&!anonymous?post.author:'',...contactSubjects.map(item=>item.name)].filter(Boolean))];
+    if(requestSettings.spiConnect===true&&!isShop){
+        const mode=phoneWardrobeMode(post,st,options.wardrobeMode??options.useLatestOutfit);
+        genOptions.wardrobeMode=mode;
+        if(mode!=='description'){
+            if(requestSettings.spiWardrobe!==true)throw new Error('Обнови SP Imagen для чтения одежды из RP-постов.');
+            genOptions.useLatestOutfit=true;
+            const source=phoneWardrobeRequest(post);
+            genOptions.wardrobeScene=source.scene;
+            genOptions.wardrobeSubjects=source.subjects;
+        }
     }
     if(contactSubjects.length){
         genOptions.referencePolicy='contacts';genOptions.includeReferencePromptBlocks=false;

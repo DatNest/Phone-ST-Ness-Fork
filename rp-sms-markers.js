@@ -97,7 +97,7 @@ export function buildMarkedSmsSnapshot(message,settings,external=true){
    const legacyN=(legacyCounts.get(legacyContent)||0)+1;legacyCounts.set(legacyContent,legacyN);
    const fullId=signature(content)+':'+n,legacyId=signature(legacyContent)+':'+legacyN;
    const prev=oldRows.get(fullId)||oldRows.get(legacyId),id=prev?.id||fullId;
-   rows.push({...row,id,offset:prev?.offset??(row.offset+s*1000000),...(prev?.img?{img:prev.img}:{}),...(prev?.photoEdit?{photoEdit:prev.photoEdit}:{}),...(typeof prev?.useLatestOutfit==='boolean'?{useLatestOutfit:prev.useLatestOutfit}:{})});
+   rows.push({...row,id,offset:prev?.offset??(row.offset+s*1000000),...(prev?.img?{img:prev.img}:{}),...(prev?.photoEdit?{photoEdit:prev.photoEdit}:{}),...(typeof prev?.useLatestOutfit==='boolean'?{useLatestOutfit:prev.useLatestOutfit}:{}),...(['description','rp','merge'].includes(prev?.wardrobeMode)?{wardrobeMode:prev.wardrobeMode}:{})});
   }
   for(const [k,n] of local)counts.set(k,Math.max(n,counts.get(k)||0));
  }
@@ -132,7 +132,7 @@ export function mergeMarkedSmsEntries(entries,normalize){
    const match=candidates.find(x=>!used.has(x)&&!x.rpInferred&&same(m,x))||candidates.find(x=>!used.has(x)&&same(m,x));
    if(!match)return m;
    used.add(match);
-   return {...match,...m,photoDesc:m.photoDesc||match.photoDesc,photoGenDesc:m.photoGenDesc||match.photoGenDesc,img:m.img||match.img,useLatestOutfit:m.useLatestOutfit??match.useLatestOutfit,
+   return {...match,...m,photoDesc:m.photoDesc||match.photoDesc,photoGenDesc:m.photoGenDesc||match.photoGenDesc,img:m.img||match.img,useLatestOutfit:m.useLatestOutfit??match.useLatestOutfit,wardrobeMode:m.wardrobeMode??match.wardrobeMode,
      reactions:m.reactions?.length?m.reactions:match.reactions,botReactions:match.botReactions};
  });
  // A prose heuristic and a tel tag may both mirror the same marked message.

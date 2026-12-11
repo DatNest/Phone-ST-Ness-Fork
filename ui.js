@@ -37,7 +37,8 @@ import { openPhoneSharePicker } from './share-sheet.js';
 import { shopImagePost } from './shop-image.js';
 import { shopPayerButton, openShopPayerPicker } from './shop-payer.js';
 import { bankEvent } from './bank-protocol.js';
-import { chooseImageRepeat, phoneOutfitAvailable, outfitCheckboxHtml } from './phone-image-actions.js';
+import { chooseImageRepeat, phoneOutfitAvailable, outfitSourceHtml } from './phone-image-actions.js';
+import { phoneWardrobeMode, setPhoneWardrobeMode } from './phone-wardrobe-mode.js';
 import { messageForward, messageForwardHtml, forwardMessageSnapshot } from './message-forward.js';
 import { bindMessageForwarding } from './message-forward-ui.js';
 
@@ -62,7 +63,7 @@ import {
     generateTweetFeed, generateTweetComments, generateAuthorReply, generateReplyToComment, generateIgFeed, generateIgComments, regenerateIgComment,
     regenerateTweet, regenerateIgPost, refreshFeed,
     compressImage, setContactAvatar, getContactAvatar, avatarForAuthor, setUserAvatar, getUserAvatar,
-    timeAgo, makeHandle, getUserName, generatePostImage as requestPostImage, cancelImageGen, isImageGenAvailable, resolveAuthorKey,
+    timeAgo, makeHandle, getUserName, generatePostImage as requestPostImage, previewPhoneWardrobe, cancelImageGen, isImageGenAvailable, resolveAuthorKey,
     handleFor, setContactHandle, setUserHandle, getUserHandle, describePostImage, generatePrivateSmsReply, logSocialToChat, getSocialJournalEntries, logIgPost, logFeedDigest,
     settleSocialPost, maybeGenerateStoryEvent, resolveStoryEvent, generateAdvertisingOffers,
     getStories, activeStories, addStory, deleteStory, bumpStoryViews, toggleStoryLike, generateContactStories, generateStoryReactions,
@@ -141,11 +142,12 @@ async function generatePostImage(post, onStatus = null, cancelKey = null, select
     const owner = getMeta();
     const phoneApp = currentScreen==='thread'?phoneAppForThread(currentThreadKey):phoneAppId(currentScreen);
     const options = await chooseImageRepeat(post, cancelKey, document.getElementById('gp-screen'),
-        currentScreen === 'thread' ? 'thread:' + currentThreadKey : currentScreen, selection);
+        currentScreen === 'thread' ? 'thread:' + currentThreadKey : currentScreen, selection,previewPhoneWardrobe);
     if (getMeta() !== owner) { const error = new Error('Генерация отменена'); error.name = 'ImageGenCancelled'; throw error; }
     // The generator saves the result on this exact object in chat metadata.
     // Routing belongs to the request options; copying the post loses the image.
-    onOutfitChoice?.(options.useLatestOutfit===true);
+    if(phoneOutfitAvailable()&&post.kind!=='shop')await onOutfitChoice?.(options.wardrobeMode);
+    if(getMeta()!==owner) { const error=new Error('Генерация отменена');error.name='ImageGenCancelled';throw error; }
     return requestPostImage(post, onStatus, cancelKey, {...options, phoneApp});
 }
 
@@ -2188,7 +2190,7 @@ async function rewriteSmsTag(m, t, mutate) {
         if(!record)return false;
         const draft={...record,photo:record.photoDesc};
         mutate(draft);
-        record.img=draft.img;record.photoDesc=draft.photo||record.photoDesc;record.photoEdit=draft.photoEdit;record.useLatestOutfit=draft.useLatestOutfit;record.reactions=draft.reactions;
+        record.img=draft.img;record.photoDesc=draft.photo||record.photoDesc;record.photoEdit=draft.photoEdit;record.useLatestOutfit=draft.useLatestOutfit;record.wardrobeMode=draft.wardrobeMode;record.reactions=draft.reactions;
         saveMeta();invalidateChatCache();return true;
     }
     try {
@@ -2329,7 +2331,7 @@ function renderThread(screen) {
         } else if (photoDescription) {
             media = `<div class="gp-bubble-img gp-bubble-img-gen" style="${avatarStyle((m.from || t.name) + photoDescription)}">${mediaActions}<span>${ic('fa-image')}</span><i data-mmsdesc="${esc(genKey)}">${esc(photoDescription)}</i></div>`;
         }
-        if(photoDescription&&phoneOutfitAvailable())media+=`<div class="gp-mms-outfit" data-mms-outfit="${mi}">${outfitCheckboxHtml(m.useLatestOutfit===true,busy)}</div>`;
+        if(photoDescription&&phoneOutfitAvailable())media+=`<div class="gp-mms-outfit" data-mms-outfit="${mi}">${outfitSourceHtml(m,busy)}</div>`;
         // В группе подписываем отправителя входящих — КАЖДОМУ свой цвет
         // (тот же хэш, что у аватара-градиента → цвет ника совпадает с аватаром)
         if(m.mediaSource&&/^https:\/\/commons\.wikimedia\.org\/\?curid=\d+$/.test(m.mediaSource))media+='<a class="gp-shot-head" href="'+esc(m.mediaSource)+'" target="_blank" rel="noopener noreferrer">Wikimedia Commons ↗</a>';
@@ -2685,14 +2687,14 @@ function renderThread(screen) {
         input.onchange=async()=>{
             const m=t.messages[Number(wrap.dataset.mmsOutfit)];
             if(!m||!attachmentCurrent())return;
-            const key=m.eventId||`${m.idx}:${m.tagStart}`,selected=input.checked;
-            if(_mmsGenBusy.has(key)){input.checked=m.useLatestOutfit===true;return;}
+            const key=m.eventId||`${m.idx}:${m.tagStart}`,selected=input.value;
+            if(_mmsGenBusy.has(key)){input.value=phoneWardrobeMode(m,getSettings());return;}
             _mmsGenBusy.add(key);input.disabled=true;
             try{
-                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);j.useLatestOutfit=selected;});
+                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);setPhoneWardrobeMode(j,selected);});
                 if(!attachmentCurrent())return;
-                if(saved)m.useLatestOutfit=selected;
-                else{input.checked=m.useLatestOutfit===true;toast('Не удалось сохранить выбор одежды','fa-circle-exclamation');}
+                if(saved)setPhoneWardrobeMode(m,selected);
+                else{input.value=phoneWardrobeMode(m,getSettings());toast('Не удалось сохранить выбор одежды','fa-circle-exclamation');}
             }finally{
                 _mmsGenBusy.delete(key);
                 if(attachmentCurrent())render();
@@ -2736,8 +2738,8 @@ function renderThread(screen) {
         };
     }));
 
-    // Generate immediately using the current saved description. The image
-    // pipeline itself checks the prompt cache against the full scene identity.
+    // Generate using the current saved description. SP Imagen opens its source
+    // selector and wardrobe preview; other providers keep immediate generation.
     screen.querySelectorAll('[data-mmsgen]').forEach(b=>b.addEventListener('click',async e=>{
         e.stopPropagation();
         const m=t.messages[Number(b.dataset.mmsgen)];
@@ -2748,7 +2750,7 @@ function renderThread(screen) {
         _mmsGenBusy.add(genKey);
         try{
             const mine=m.dir==='out',author=mine?getUserName():(m.from||t.name);
-            const post={imgDesc:mmsImageDescription(m,getSettings()),author,ak:mine?'user':`contact:${keyOf(author)}`,kind:'ig',mms:!mine};
+            const post={imgDesc:mmsImageDescription(m,getSettings()),author,ak:mine?'user':`contact:${keyOf(author)}`,kind:'ig',mms:!mine,wardrobeMode:m.wardrobeMode,useLatestOutfit:m.useLatestOutfit};
             const phoneApp=phoneAppForThread(t.key);
             if(!_imgGenReady){
                 const ready=await isImageGenAvailable();
@@ -2757,11 +2759,18 @@ function renderThread(screen) {
             }
             if(getMeta()!==owner||!attachmentCurrent())return;
             render();
-            const src=await requestPostImage(post,status=>{
+            const statusUpdate=status=>{
                 if(getMeta()!==owner||!attachmentCurrent())return;
                 const el=document.querySelector(`[data-mmsdesc="${CSS.escape(genKey)}"]`);
                 if(el)el.textContent=status;
-            },genKey,{phoneApp,useLatestOutfit:phoneOutfitAvailable()&&m.useLatestOutfit===true});
+            };
+            const src=phoneOutfitAvailable()?await generatePostImage(post,statusUpdate,genKey,undefined,async mode=>{
+                if(getMeta()!==owner||!attachmentCurrent()){const error=new Error('Генерация отменена');error.name='ImageGenCancelled';throw error;}
+                if(phoneWardrobeMode(m,getSettings())===mode&&m.wardrobeMode===mode)return;
+                const saved=await rewriteSmsTag(m,t,j=>{if(!m.rpMarked)preserveSmsMedia(j,m);setPhoneWardrobeMode(j,mode);});
+                if(!saved)throw Error('Не удалось сохранить выбор одежды');
+                setPhoneWardrobeMode(m,mode);
+            }):await requestPostImage(post,statusUpdate,genKey,{phoneApp});
             // Персистим через общий rewriteSmsTag: он ищет тег по его ТЕКСТУ.
             // (Раньше здесь была своя копия логики, резавшая по индексам —
             // а они посчитаны по stripThink-версии и съезжают, если модель
@@ -3299,7 +3308,7 @@ function stopGenBtn(key) {
     return `<button class="gp-gen-stop" data-genstop="${esc(key)}" title="Остановить генерацию" aria-label="Остановить">${ic('fa-xmark')}</button>`;
 }
 
-function imageOutfitHtml(p){return phoneOutfitAvailable()?'<div class="gp-ig-outfit" data-outfit-post="'+esc(p.id)+'">'+outfitCheckboxHtml(p.useLatestOutfit===true)+'</div>':'';}
+function imageOutfitHtml(p){return phoneOutfitAvailable()?'<div class="gp-ig-outfit" data-outfit-post="'+esc(p.id)+'">'+outfitSourceHtml(p)+'</div>':'';}
 function igImageHtml(p) {
     if (p.image) {
         const busy = _imgGenBusy.has(p.id);
@@ -3393,7 +3402,7 @@ function bindIgCardActions(root) {
         e.stopPropagation(); likeIg(b.getAttribute('data-like-ig')); render();
     }));
     // Генерация/перегенерация картинки через картинко-расширение
-    root.querySelectorAll('[data-outfit-post]').forEach(wrap=>{wrap.addEventListener('click',e=>e.stopPropagation());const input=wrap.querySelector('[data-phone-outfit]');input.onchange=()=>{const p=getIgPosts().find(x=>x.id===wrap.dataset.outfitPost)||getOfPosts().find(x=>x.id===wrap.dataset.outfitPost);if(p){p.useLatestOutfit=input.checked;saveMeta();}};});
+    root.querySelectorAll('[data-outfit-post]').forEach(wrap=>{wrap.addEventListener('click',e=>e.stopPropagation());const input=wrap.querySelector('[data-phone-outfit]');input.onchange=()=>{const p=getIgPosts().find(x=>x.id===wrap.dataset.outfitPost)||getOfPosts().find(x=>x.id===wrap.dataset.outfitPost);if(p){setPhoneWardrobeMode(p,input.value);saveMeta();}};});
     const doGenImage = async (id) => {
         const post = getIgPosts().find(x => x.id === id) || getOfPosts().find(x => x.id === id);
         if (!post || _imgGenBusy.has(id)) return;
@@ -3412,7 +3421,7 @@ function bindIgCardActions(root) {
             post.image = await generatePostImage(post, (status) => {
                 const el = document.querySelector(`[data-genstatus="${CSS.escape(id)}"]`);
                 if (el) el.textContent = status;
-            }, id, post.useLatestOutfit===true);
+            }, id, undefined,mode=>{setPhoneWardrobeMode(post,mode);saveMeta();});
             post._imgTs = Date.now(); // cache-busting для перезагрузки нового фото
             saveMeta();
             toast('Фото готово', 'fa-instagram');
@@ -5157,10 +5166,11 @@ async function drawStreamFrame(target, streamer, isMine, manual=false) {
             kind: 'ig',
             stream: true, // рефы: частичный матч имени с карточкой + аватар контакта
             aspect: '16:9',
+            wardrobeMode:target.wardrobeMode,useLatestOutfit:target.useLatestOutfit,
             framing: isMine
                 ? (getSettings().imgPromptTwMy || 'live webcam stream frame, streamer facecam view, stream overlay vibe')
                 : (getSettings().imgPromptTwWatch || 'livestream video frame, what the stream camera shows, stream overlay vibe'),
-        },null,null,manual?undefined:target.useLatestOutfit===true,value=>{target.useLatestOutfit=value;saveMeta();});
+        },null,null,manual?undefined:phoneWardrobeMode(target,getSettings()),value=>{setPhoneWardrobeMode(target,value);saveMeta();});
         target.image = src;
         target.imgTs = Date.now();
         saveMeta();

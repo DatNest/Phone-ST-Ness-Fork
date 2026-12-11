@@ -1,3 +1,4 @@
+import { isPhoneWardrobeMode } from './phone-wardrobe-mode.js';
 import { limitImageDescription, DEFAULT_IMAGE_DESCRIPTION_LIMIT } from './image-description-limit.js';
 import { readLocalStoryClock } from './story-clock-markers.js';
 import { effectiveMarkerProfile,usesSharedMarkers,changeMarkerScope,writeMarkerProfile } from './rp-marker-scope.js';
@@ -107,6 +108,7 @@ const defaultSettings = () => ({
     imageDescriptionUnlimited: false,
     // Квадрат 1:1 для инста-постов
     imageGenSquare: true,
+    imageWardrobeMode: 'description',
     // Промпт-префикс картинок (стиль/кадр). Описание поста и запрет рисовать
     // главперсонажей на чужих аккаунтах дописываются автоматически ПОСЛЕ него.
     imgPromptIg: 'social media post, self-taken candid framing',
@@ -1396,6 +1398,7 @@ function scanChatUncached() {
                 if (j.photo) entry.photoDesc = limitImageDescription(j.photo,getSettings());
                 if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=limitImageDescription(j.photoEdit,getSettings());
                 if(typeof j.useLatestOutfit==='boolean')entry.useLatestOutfit=j.useLatestOutfit;
+                if(isPhoneWardrobeMode(j.wardrobeMode))entry.wardrobeMode=j.wardrobeMode;
                 if (j.shot) entry.shot = j.shot;
                 if (groupName) {
                     if (body || entry.img || entry.photoDesc) pushMsg(`group:${keyOf(groupName)}`, entry, groupName);
@@ -1459,6 +1462,7 @@ function scanChatUncached() {
                 if (j.photo) entry.photoDesc = limitImageDescription(j.photo,getSettings());
                 if (typeof j.photoEdit==='string' && j.photoEdit.trim()) entry.photoGenDesc=limitImageDescription(j.photoEdit,getSettings());
                 if(typeof j.useLatestOutfit==='boolean')entry.useLatestOutfit=j.useLatestOutfit;
+                if(isPhoneWardrobeMode(j.wardrobeMode))entry.wardrobeMode=j.wardrobeMode;
                 // Голосовое: text = расшифровка, в пузыре рисуем дорожку
                 if (j.voice) entry.voice = true;
                 // Сгенерированное фото ММС (кнопка на заглушке пишет img в тег)
@@ -1501,7 +1505,7 @@ function scanChatUncached() {
                 const rpDate=markedDate?.day&&markedDate?.month?String(markedDate.day).padStart(2,'0')+'.'+String(markedDate.month).padStart(2,'0'):'';
                 pushMsg(peer,{dir,text:row.text,idx:i,time:markedTime,rpTime:row.time,rpDate,from:dir==='in'?peer:undefined,
                     tagStart:10000000+row.offset,eventId,rpInferred:true,rpMarked:true,rpMarkerHidden:hidden,rpMarkerId:row.id,
-                    photoDesc:limitImageDescription(row.photoDesc,getSettings())||undefined,photoGenDesc:limitImageDescription(row.photoEdit,getSettings())||undefined,img:row.img||undefined,useLatestOutfit:row.useLatestOutfit,
+                    photoDesc:limitImageDescription(row.photoDesc,getSettings())||undefined,photoGenDesc:limitImageDescription(row.photoEdit,getSettings())||undefined,img:row.img||undefined,useLatestOutfit:row.useLatestOutfit,wardrobeMode:row.wardrobeMode,
                     reactions:smsReactions(Array.isArray(getMeta().rpSmsReactions[eventId])?{reactions:getMeta().rpSmsReactions[eventId]}:{react:getMeta().rpSmsReactions[eventId]})});
                 addContact(peer,'','rp-sms-marker',true);
             }
@@ -1596,7 +1600,7 @@ function scanChatUncached() {
         const index = Number.isInteger(item.idx) ? item.idx : 0;
         pushMsg(key, {
             dir:'in', text:String(item.text||'').slice(0,1200), idx:index,
-            from:item.from||undefined, photoDesc:item.photoDesc||undefined, photoGenDesc:item.photoEdit||undefined, useLatestOutfit:item.useLatestOutfit, reactions:item.reactions, shot:item.shot||undefined, img:item.img||undefined,
+            from:item.from||undefined, photoDesc:item.photoDesc||undefined, photoGenDesc:item.photoEdit||undefined, useLatestOutfit:item.useLatestOutfit,wardrobeMode:item.wardrobeMode, reactions:item.reactions, shot:item.shot||undefined, img:item.img||undefined,
             tagStart: Number(item.tagStart) || 100000,
             time:null, source:'npc-initiative', initiativeId:item.id, eventId:item.id, mediaSource:item.mediaSource,
         },g?.name||threads.get(key)?.name||null);
