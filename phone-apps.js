@@ -10,6 +10,7 @@ export const PHONE_APPS = [
     ['twitch','Twitch','Twitch','fa-twitch','#a167e8','Эфиры и стримы','Live streams'],
     ['tinder','Tinder','Tinder','fa-fire','#ee737e','Знакомства и мэтчи','Dating and matches'],
     ['of','OnlyFans','OnlyFans','fa-heart','#53b5d1','Публикации и подписчики','Posts and subscribers'],
+    ['atelier','Atelier','Atelier','fa-palette','#a6829b','Творческая страница, заказы и продажи','Creative blog, commissions and sales'],
     ['bank','Банк','Bank','fa-wallet','#70a2cd','Счета, переводы и обязательства','Accounts, transfers and payments'],
     ['shop','Магазин','Shop','fa-bag-shopping','#ce9aab','Покупки и доставка','Shopping and delivery'],
     ['casino','Казино','Casino','fa-dice','#b78bcd','Игры и ставки','Games and bets'],
