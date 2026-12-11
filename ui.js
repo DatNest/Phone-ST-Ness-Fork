@@ -1,3 +1,4 @@
+import {renderAtelier} from './atelier-ui.js';
 import { limitImageDescription, imageDescriptionMaxlength } from './image-description-limit.js';
 import { bindSmsReactions, disposeSmsReactions, smsReactionChips, rememberSmsScroll, restoreSmsScroll } from './sms-reaction-ui.js';
 import { smsReactions, preserveSmsMedia } from './sms-reactions.js';
@@ -905,7 +906,7 @@ function tickClockBatched() {
 // Приложения со своим оформлением (дискорд, твич, сторис, экран блокировки)
 // рисуют фон сами и должны доходить до краёв корпуса — общие поля экрана им
 // только мешают.
-const BLEED_SCREENS = new Set(['appstore','discord', 'dchannel', 'twitch', 'stream', 'mystream', 'igstory', 'ig', 'igview', 'ignew', 'ignewstory', 'igdms', 'igdm', 'igactivity', 'lock', 'browser', 'maps', 'phone', 'contacts', 'thread', 'bank', 'banktx', 'bankloan', 'bankmortgage', 'bankrec', 'chans', 'shop', 'shopcat']);
+const BLEED_SCREENS = new Set(['atelier','appstore','discord', 'dchannel', 'twitch', 'stream', 'mystream', 'igstory', 'ig', 'igview', 'ignew', 'ignewstory', 'igdms', 'igdm', 'igactivity', 'lock', 'browser', 'maps', 'phone', 'contacts', 'thread', 'bank', 'banktx', 'bankloan', 'bankmortgage', 'bankrec', 'chans', 'shop', 'shopcat']);
 
 let launcherRefreshPending=false;
 export function render(){if(!isPhoneOpen())return;return withPhoneReadBatch(renderBatched);}
@@ -965,6 +966,7 @@ function renderBatched() {
     else if (currentScreen === 'storyevent') renderStoryEvent(screen);
     else if (currentScreen === 'storyresult') renderStoryResult(screen);
     else if (currentScreen === 'socialjournal') renderSocialJournal(screen);
+    else if (currentScreen === 'atelier') renderAtelier(screen,{home:()=>goto('home'),bank:()=>goto('bank'),render,toast,isOpen:isPhoneOpen,updateInjection:updatePhoneInjection});
     else if (currentScreen === 'of') renderOf(screen);
     else if (currentScreen === 'ofview' && currentPostId) renderOfView(screen);
     else if (currentScreen === 'ofnew') renderOfNew(screen);
@@ -1554,6 +1556,7 @@ function renderHome(screen) {
                     <div class="gp-app-icon gp-app-of">${ic('fa-heart')}</div>
                     <div class="gp-app-name">OnlyFans</div>
                 </div>
+                <div class="gp-app" data-app="atelier"><div class="gp-app-icon gp-app-atelier">${ic('fa-palette')}</div><div class="gp-app-name">Atelier</div></div>
                 <div class="gp-app" data-app="bank">
                     <div class="gp-app-icon gp-app-bank">${bankIcon('WalletCards')}${bankBadgeCount() > 0 ? `<span class="gp-app-badge">${bankBadgeCount()}</span>` : ''}</div>
                     <div class="gp-app-name">Банк</div>
