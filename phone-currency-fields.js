@@ -11,5 +11,12 @@ export function phoneMonetaryFields(root){
  for(const t of [...(root.twitch?.streams||[]),root.twitch?.myStream]){add(t,'donTotal');for(const x of t?.chat||[])add(x,'don');}
  add(root.casino,'won','lost','bestWin','wagered');
  for(const p of root.channels?.anon?.posts||[])add(p,'revealPrice');
+ const at=root.atelier;
+ add(at,'tip','fee','servicePrice','goalAmount','goalRaised');
+ add(at?.income,'sales','orders','tips','subscriptions');
+ for(const p of at?.entries||[]){add(p,'price','tips');for(const c of p.comments||[])add(c,'tip');}
+ for(const o of at?.orders||[])add(o,'price');
+ for(const e of at?.events||[])add(e,'amount');
+ for(const p of at?.people||[])add(p,'spent');
  return out;
 }
