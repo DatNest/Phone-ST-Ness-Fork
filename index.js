@@ -162,6 +162,7 @@ function setupSettingsPanel() {
                 <label class="gp-settings-field gp-settings-wide"><span>Instagram — посты</span><textarea data-social-prompt="instagramFeed" class="text_pole" rows="4" spellcheck="false"></textarea></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Instagram — комментарии</span><textarea data-social-prompt="instagramComments" class="text_pole" rows="4" spellcheck="false"></textarea></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Каналы и другие обсуждения</span><textarea data-social-prompt="channels" class="text_pole" rows="4" spellcheck="false"></textarea></label>
+                <label class="gp-settings-field gp-settings-wide"><span>Atelier — аудитория и отзывы</span><textarea data-social-prompt="atelier" class="text_pole" rows="5" spellcheck="false"></textarea></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Другие реакции (OnlyFans)</span><textarea data-social-prompt="other" class="text_pole" rows="4" spellcheck="false"></textarea></label>
                 <div class="gp-settings-wide gp-settings-control-row gp-social-prompt-actions">
                     <button class="menu_button" id="gp-social-prompts-save" type="button">Сохранить</button>
