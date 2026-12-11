@@ -1,4 +1,4 @@
-import {getMeta,saveMeta} from './state.js';
+import {getMeta,saveMeta,phoneActivityAllowed,isPhoneAppInstalled,getSettings} from './state.js';
 import {getBank,fmtMoney} from './bank.js';
 import {getUserName,getUserHandle,compressImage} from './social.js';
 import {rpToday} from './plans.js';
@@ -11,13 +11,16 @@ export function renderAtelier(screen,api){
  const owner=getMeta(),s=getAtelier();
  let v=views.get(owner);if(!v){v={tab:'page',detail:'',form:false,settings:false};views.set(owner,v);}
  const current=()=>getMeta()===owner&&screen.dataset.phoneView==='atelier'&&api.isOpen();
- const redraw=()=>{if(current())api.render();};
+ const redraw=()=>{if(current()){v.forceRender=true;api.render();}};
+ if((v.form||v.settings)&&screen.querySelector('.gp-atelier-shell')&&!v.forceRender)return;
+ v.forceRender=false;
  const notice=(e)=>api.toast(String(e?.message||e).slice(0,160),'fa-circle-exclamation');
  const refresh=async(force=false)=>{
-   if(!current())return;
-   try{if(force||s.auto)tickAtelier();api.updateInjection();redraw();await refreshAtelierFeedback();}
+   if(!current()||v.running||!phoneActivityAllowed()||!isPhoneAppInstalled('atelier')||getSettings().isEnabled===false)return;
+   v.running=true;
+   try{if(force||s.auto)tickAtelier();api.updateInjection();if(!v.form&&!v.settings)redraw();await refreshAtelierFeedback();}
    catch(e){if(current()&&e?.name!=='AbortError')notice(e);}
-   finally{redraw();}
+   finally{v.running=false;if(!v.form&&!v.settings)redraw();}
  };
  const go=(tab)=>{v.tab=tab;v.detail='';v.form=false;v.settings=false;redraw();};
  const kindName={post:'Публикация',adopt:'Адопт',ych:'YCH',digital:'Цифровой товар'};
@@ -93,8 +96,9 @@ export function renderAtelier(screen,api){
   }catch(err){notice(err);}
  });
  // Once per RP day / fresh listing; no timer, and never while editing.
- if(s.auto&&!v.form&&!v.settings&&!atelierBusy()){
+ if(s.auto&&!v.form&&!v.settings&&!atelierBusy()&&!v.running&&phoneActivityAllowed()&&getSettings().isEnabled!==false){
   const day=rpToday(),needs=(!s.lastDay&&!!day)||day>s.lastDay||s.entries.some(p=>!p.started&&!p.archived);
-  if(needs&&!v.scheduled){v.scheduled=true;Promise.resolve().then(()=>{v.scheduled=false;if(current())refresh(false);});}
+  const signature=day+':'+s.entries.filter(p=>!p.started&&!p.archived).map(p=>p.id).join(',');
+  if(needs&&!v.scheduled&&v.lastAttempt!==signature){v.lastAttempt=signature;v.scheduled=true;Promise.resolve().then(()=>{v.scheduled=false;if(current())refresh(false);});}
  }
 }
