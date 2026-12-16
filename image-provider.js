@@ -22,18 +22,24 @@ export async function imageProviderSupportsReferences(mod,settings){
     return !/dall[ -]?e/.test(model);
 }
 
-export async function generateIsolatedImage(mod, prompt, style, onStatus, options, sceneReferences = null) {
+export async function generateIsolatedImage(mod, prompt, style, onStatus, options, sceneReferences = null, review = null) {
     const settings = options.providerSettings;
     throwIfAborted(options.signal);
+    // TavernOS: review once, before the first render, never on retries.
+    const pipeline = async () => {
+        if (review) prompt = await review(prompt, options.signal);
+        throwIfAborted(options.signal);
+        return mod.pipeline.generateImageWithRetry(prompt, style, onStatus, options);
+    };
     // SP Imagen owns the director and its wardrobe parser; keep its status callback.
-    if(settings.spiConnect===true&&mod.pipeline?.generateImageWithRetry)return mod.pipeline.generateImageWithRetry(prompt,style,onStatus,options);
+    if(settings.spiConnect===true&&mod.pipeline?.generateImageWithRetry)return pipeline();
     let providers;
     try {
         if (!mod.folder) throw new Error('No modular provider API');
         providers = await import('/scripts/extensions/third-party/' + mod.folder + '/src/providers.js');
     } catch (_error) {
         // Other forks can expose only a pipeline. Pass the same request-local configuration.
-        return mod.pipeline.generateImageWithRetry(prompt, style, onStatus, options);
+        return pipeline();
     }
     providers.validateSettings(settings);
     const provider = providers.resolveActiveProvider(settings);
@@ -69,6 +75,7 @@ export async function generateIsolatedImage(mod, prompt, style, onStatus, option
         const library = await refs.buildActiveCharacterLibraryPromptBlock(settings, prompt);
         if (library) requestPrompt += '\n\n' + library;
     }
+    if (review) requestPrompt = await review(requestPrompt, options.signal);
     const retries = Math.max(0, Math.min(10, Number(settings.maxRetries) || 0));
     for (let attempt = 0; ; attempt++) {
         throwIfAborted(options.signal);
