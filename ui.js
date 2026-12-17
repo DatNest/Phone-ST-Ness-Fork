@@ -38,6 +38,7 @@ import { shopImagePost } from './shop-image.js';
 import { shopPayerButton, openShopPayerPicker } from './shop-payer.js';
 import { bankEvent } from './bank-protocol.js';
 import { chooseImageRepeat, phoneOutfitAvailable, outfitSourceHtml } from './phone-image-actions.js';
+import { externalScreenActive, emitPhoneEvent, phoneChanged } from './engine-events.js';
 import { phoneWardrobeMode, setPhoneWardrobeMode } from './phone-wardrobe-mode.js';
 import { messageForward, messageForwardHtml, forwardMessageSnapshot } from './message-forward.js';
 import { bindMessageForwarding } from './message-forward-ui.js';
@@ -364,7 +365,7 @@ function createFab() {
     window.addEventListener('orientationchange', () => setTimeout(applyFabPos, 200));
 
     const s = getSettings();
-    if (!s.showFab || !s.isEnabled) fab.classList.add('gp-hidden');
+    if (!s.showFab || !s.isEnabled || externalScreenActive()) fab.classList.add('gp-hidden');
 
     // ── Драг (по образцу Asta) ──
     const THR = 8;
@@ -491,7 +492,7 @@ export function updateFabBadge() {
     const fab = document.getElementById('gp-fab');
     if (fab) {
         const s = getSettings();
-        fab.classList.toggle('gp-hidden', !s.showFab || !s.isEnabled);
+        fab.classList.toggle('gp-hidden', !s.showFab || !s.isEnabled || externalScreenActive());
         fab.classList.toggle('gp-fab-alert', n > 0);
         fab.classList.toggle('gp-fab-idle', n === 0);
     }
@@ -518,6 +519,22 @@ export function applyChatHiding() {
 
 // ═══ Каркас телефона ═══
 
+// Корпус телефона. Ссылка живёт отдельно: во внешнем окне (mountPhoneScreen)
+// корпус стоит в чужой разметке и на время её перерисовки выпадает из документа.
+let phoneNode = null;
+let mountedHost = null;
+// Приложения, которые у хозяина окна свои: App Store в окне их не показывает
+let mountedHiddenApps = new Set();
+// Цвета хозяина окна: { tone: 'light'|'dark', text, accent, bg } (hex). Пока окно
+// открыто, телефон красится ими, а не своей темой; своя тема не меняется.
+let mountedPalette = null;
+function hostPalette(value) {
+    if (!value || typeof value !== 'object') return null;
+    const hex = x => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x) ? x.toLowerCase() : null;
+    const text = hex(value.text), accent = hex(value.accent), bg = hex(value.bg);
+    return text && accent && bg ? { tone: value.tone === 'light' ? 'light' : 'dark', text, accent, bg } : null;
+}
+
 function createPhone() {
     if (document.getElementById('gp-overlay')) return;
     const ov = document.createElement('div');
@@ -533,6 +550,7 @@ function createPhone() {
     const statusRight=ov.querySelector('.gp-status-right');
     const closeControl=document.createElement('button');closeControl.type='button';closeControl.className='gp-close';closeControl.id='gp-close';closeControl.title='Закрыть';closeControl.setAttribute('aria-label','Закрыть');closeControl.innerHTML=ic('fa-xmark');statusRight.append(closeControl);
     document.body.appendChild(ov);
+    phoneNode = ov.querySelector('#gp-phone');
     bindPhoneViewport(ov);bindPhoneBattery(ov.querySelector('#gp-phone'),getSettings);
     ov.addEventListener('pointerdown', (e) => {
         if (e.target === ov) closePhone();
@@ -547,7 +565,8 @@ function createPhone() {
         openSocialAccountProfile({author:button.dataset.accountName,ak:button.dataset.accountAk||'random',handle:button.dataset.accountHandle||''});
     }, true); // capture before clickable tweet/card navigation handlers
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && isPhoneOpen()) closePhone();
+        // В чужом окне Escape принадлежит странице, а не телефону
+        if (e.key === 'Escape' && isPhoneOpen() && !mountedHost) closePhone();
     });
 }
 
@@ -629,13 +648,15 @@ export function applySkin() {
     const ph = document.getElementById('gp-phone');
     if (ph) {
         [...SKINS, ...Object.keys(LEGACY_SKINS)].forEach(sk => ph.classList.remove(`gp-skin-${sk}`));
-        const savedSkin = appearanceSettings().skin || 'indigo';
+        const pal = mountedHost ? mountedPalette : null;
+        // Цвета хозяина окна: светлая основа — porcelain, тёмная — без скина
+        const savedSkin = pal ? (pal.tone === 'light' ? 'porcelain' : 'indigo') : (appearanceSettings().skin || 'indigo');
         const skin = LEGACY_SKINS[savedSkin] || (SKINS.includes(savedSkin) ? savedSkin : 'indigo');
         if (skin !== 'indigo') ph.classList.add(`gp-skin-${skin}`);
         document.body?.classList.remove(...THEME_BODY_CLASSES);
         document.body?.classList.add(`gp-theme-${skin}`);
 
-        const c = normalizedThemeCustom();
+        const c = pal ? normalizedThemeCustom({ accentA: pal.accent, accentB: pal.accent, bg: pal.bg, text: pal.text }) : normalizedThemeCustom();
         const theme = THEME_INFO.find(x => x.id === skin) || THEME_INFO[0];
         const accentA = c.accentA || theme.colors[0];
         const accentB = c.accentB || theme.colors[1];
@@ -659,7 +680,12 @@ export function applySkin() {
 
         // ── Глубокая кастомизация: фон / цвет текста / шрифт ──
         // Фон: свой цвет ПЕРЕКРЫВАЕТ фон темы (мягкий градиент из одного цвета)
-        if (c.bg) {
+        // --gp-bg: плашки статуса, листы браузера — тоном хозяина, а не тёмным запасным
+        if (pal) ph.style.setProperty('--gp-bg', pal.bg);
+        else ph.style.removeProperty('--gp-bg');
+        if (pal) {
+            ph.style.background = 'transparent'; // под окном — фон самого хозяина
+        } else if (c.bg) {
             ph.style.background = `linear-gradient(165deg, ${shadeHex(c.bg, 22)}, ${c.bg} 45%, ${shadeHex(c.bg, -26)})`;
         } else {
             ph.style.background = '';
@@ -712,7 +738,7 @@ export function applySkin() {
 export function applyWallpaper() {
     const ph = document.getElementById('gp-phone');
     if (!ph) return;
-    const url = appearanceSettings().wallpaper || '';
+    const url = mountedHost && mountedPalette ? '' : appearanceSettings().wallpaper || '';
     let layer = ph.querySelector('.gp-wallpaper');
     if (url) {
         if (!layer) {
@@ -804,7 +830,17 @@ function queuePhoneOpenSync(){
     // Give the browser a paint and the user a chance to unlock before parsing.
     requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(next,450)));
 }
-export function openPhone(threadKey = null){return withPhoneReadBatch(()=>openPhoneBatched(threadKey));}
+export function openPhone(threadKey = null, options = {}){
+    // Экран телефона во внешнем расширении: кнопка, меню и тосты открывают его
+    // Экран — после текущего кода: действия уведомлений сначала открывают
+    // телефон, потом переходят в приложение (openPhone(); goto('ig')).
+    if (!options.own && externalScreenActive()) {
+        queueMicrotask(() => emitPhoneEvent('open', { threadKey: threadKey || null, screen: currentScreen, app: phoneAppId(currentScreen) }));
+        return;
+    }
+    if (mountedHost) unmountPhoneScreen();
+    return withPhoneReadBatch(()=>openPhoneBatched(threadKey));
+}
 function openPhoneBatched(threadKey) {
     syncPhoneViewOwner();
     createPhone();
@@ -853,6 +889,8 @@ function openPhoneBatched(threadKey) {
 }
 
 export function closePhone() {
+    // Телефон в чужом окне закрывает хозяин окна: просим его вернуться домой
+    if (mountedHost) { requestMountedHome(); return; }
     phoneOpenEpoch++;
     const reactionScreen=document.getElementById('gp-screen');if(reactionScreen)disposeSmsReactions(reactionScreen);
     cancelStoryClockSync();
@@ -870,6 +908,74 @@ export function closePhone() {
     const ov = document.getElementById('gp-overlay');
     if (ov) ov.classList.remove('gp-open');
     if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
+}
+
+// ═══ Внешнее окно: экран телефона внутри другого расширения (TavernOS HUD) ═══
+// Корпус целиком переезжает в чужой элемент — со всеми обработчиками, данными
+// и генерацией; рисует и считает по-прежнему телефон. «Домой» и «закрыть»
+// внутри окна значат «вернуться к хозяину окна»: событие 'home', а убирает
+// окно (unmountPhoneScreen) уже он.
+let mountedHomeQueued = false;
+function requestMountedHome() {
+    if (mountedHomeQueued) return;
+    mountedHomeQueued = true;
+    queueMicrotask(() => { mountedHomeQueued = false; if (mountedHost) emitPhoneEvent('home', { screen: currentScreen }); });
+}
+export function isPhoneMounted() { return !!mountedHost; }
+export function mountedPhoneScreen() { return mountedHost ? currentScreen : null; }
+// options.screen — открыть этот экран (плитка приложения). Без него — что было
+// открыто: хозяин окна перерисовался и вернул окно на место, или уведомление
+// уже выбрало экран.
+export function mountPhoneScreen(host, options = {}) {
+    if (!host || typeof host.appendChild !== 'function' || !host.isConnected) return false;
+    createPhone();
+    const ov = document.getElementById('gp-overlay');
+    if (!ov || !phoneNode) return false;
+    if (!mountedHost && isPhoneOpen()) closePhone(); // свой экран был открыт — окно его заменяет
+    const wasOpen = isPhoneOpen();
+    mountedHost = host;
+    if (Array.isArray(options.hideApps)) mountedHiddenApps = new Set(options.hideApps.map(String));
+    if ('palette' in options) mountedPalette = hostPalette(options.palette);
+    ov.classList.add('gp-mounted');
+    phoneNode.classList.add('gp-mounted');
+    if (phoneNode.parentNode !== host) host.appendChild(phoneNode);
+    applySkin();
+    ov.classList.add('gp-open');
+    // Телефон другого чата сбрасывается домой здесь, а не в render(): иначе
+    // сброс затёр бы экран, который окно только что попросило
+    syncPhoneViewOwner();
+    let screen = options.screen ? String(options.screen) : '';
+    // У «Ивентов» нет экрана с id приложения: их главный экран — socialhub
+    // (а идущий ивент ждёт решения — сразу он, как с рабочего стола форка)
+    if (screen === 'events') screen = systemsOn() && getSystemsView().storyEvents.active ? 'storyevent' : 'socialhub';
+    if (screen && screen !== currentScreen) {
+        if (SHOP_SCREENS.has(currentScreen) && !SHOP_SCREENS.has(screen)) flushOrderToast();
+        currentScreen = screen;
+    }
+    if (['lock', 'home'].includes(currentScreen)) currentScreen = lastUnlockedScreen && !['lock', 'home'].includes(lastUnlockedScreen) ? lastUnlockedScreen : 'list';
+    if (!wasOpen) {
+        tickClock();
+        if (clockTimer) clearInterval(clockTimer);
+        clockTimer = setInterval(tickClock, 20000);
+        queuePhoneOpenSync();
+    }
+    render();
+    return true;
+}
+export function unmountPhoneScreen() {
+    if (!mountedHost) return false;
+    mountedHost = null;
+    mountedHiddenApps = new Set();
+    const hadPalette = !!mountedPalette;
+    mountedPalette = null;
+    const ov = document.getElementById('gp-overlay');
+    // Корпус — домой, пока оверлей ещё спрятан (gp-mounted): без вспышки
+    if (phoneNode && ov && phoneNode.parentNode !== ov) ov.appendChild(phoneNode);
+    phoneNode?.classList.remove('gp-mounted');
+    closePhone();
+    ov?.classList.remove('gp-mounted');
+    if (hadPalette) applySkin(); // своя тема — обратно
+    return true;
 }
 
 function togglePhone() {
@@ -915,7 +1021,10 @@ export function render(){if(!isPhoneOpen())return;return withPhoneReadBatch(rend
 function renderBatched() {
     const screen = document.getElementById('gp-screen');
     if (!screen || !isPhoneOpen()) return;
+    // Своего рабочего стола и блокировки во внешнем окне нет — там они у хозяина
+    // Сначала телефон другого чата сбрасывается домой — и тогда же уходит к хозяину окна
     syncPhoneViewOwner();
+    if (mountedHost && ['home', 'lock'].includes(currentScreen)) { requestMountedHome(); return; }
     refreshGenerationStatus();
     const app = currentScreen === 'thread' ? phoneAppForThread(currentThreadKey) : phoneAppId(currentScreen);
     if (!isPhoneAppInstalled(app)) currentScreen = 'appstore';
@@ -946,9 +1055,10 @@ function renderBatched() {
         return;
     }
     captureDrafts(screen);
-    if (currentScreen === 'appstore') renderAppStore(screen,{home:()=>goto('home'),open:goto,changed:(id,installed)=>{
+    if (currentScreen === 'appstore') renderAppStore(screen,{home:()=>goto('home'),open:goto,hidden:mountedHiddenApps,changed:(id,installed)=>{
         if (!installed && id === 'phone') { for (const call of getCalls().history) if (['ringing','active','connecting'].includes(call.status)) endPhoneCall(call.id); stopPhoneCallTimer(); }
         cancelPhoneImageGenerations(); clearPhoneNotifications(); resetIncomingCounters(); updatePhoneInjection(); updateFabBadge();
+        phoneChanged('apps'); // чужой экран (TavernOS HUD) обновляет свою папку приложений
     }});
     else if (currentScreen === 'lock') withCachedPhoneScan(()=>renderLock(screen));
     else if (currentScreen === 'thread' && currentThreadKey) renderThread(screen);
@@ -6773,7 +6883,8 @@ function openZoom(src) {
     const box = document.createElement('div');
     box.id = 'gp-zoom';
     box.innerHTML = `<button class="gp-zoom-close" title="Закрыть">${ic('fa-xmark')}</button><img src="${esc(src)}" alt="">`;
-    (document.getElementById('gp-overlay') || document.body).appendChild(box);
+    // Телефон во внешнем окне (TavernOS HUD): #gp-overlay там спрятан — просмотр поверх страницы
+    ((mountedHost ? null : document.getElementById('gp-overlay')) || document.body).appendChild(box);
 
     const img = box.querySelector('img');
     let scale = 1, tx = 0, ty = 0, drag = null, pinch = null;
@@ -7221,7 +7332,8 @@ async function doSend(key, opts = {}) {
     const name = t ? (t.originalName||t.name||t.key) : key;
     const isGroup = !!t?.isGroup;
     if (fromInput) smsAttachmentDrafts.clear(owner,key);
-    const asVoice = fromInput && _smsDraftVoice && !!text; // голосовое без расшифровки не бывает
+    // голосовое без расшифровки не бывает
+    const asVoice = !!text && (fromInput ? _smsDraftVoice : opts.voice === true);
     if (fromInput) _smsDraftVoice = false;
 
     sending = true;
@@ -7264,8 +7376,10 @@ async function doSend(key, opts = {}) {
             await saveChatConditional();
         }
         applyChatHiding();
+        phoneChanged('sms');
         if (!phoneActivityAllowed(activityVersion)) return;
         typingKey = key;
+        emitPhoneEvent('typing', { key });
         render();
         updatePhoneInjection();
         const thread = getThread(key) || t || {key,name,originalName:name,isGroup,members:[]};
@@ -7286,19 +7400,35 @@ async function doSend(key, opts = {}) {
     } catch (e) {
         if (e.name === 'AbortError') return;
         console.error('[GlassPhone] send failed:', e);
+        sendFailed = true;
         toast('Не удалось получить ответ — нажми перегенерацию', 'fa-circle-exclamation');
     } finally {
         sending = false;
+        if (typingKey !== null) emitPhoneEvent('typing', { key: null });
         typingKey = null;
+        phoneChanged('sms');
         render();
         updateFabBadge();
         applyChatHiding();
     }
 }
 
+// Отправка из внешнего экрана: тот же путь, что у поля ввода телефона
+let sendFailed = false;
+export const smsSendingKey = () => (sending ? (typingKey || 'pending') : null);
+export async function sendSmsFromEngine(key, text, options = {}) {
+    const body = String(text ?? '').trim();
+    if (!key || !body) return { ok: false, reason: 'empty' };
+    if (sending) return { ok: false, reason: 'busy' };
+    sendFailed = false;
+    await doSend(String(key), { text: body, voice: options.voice === true });
+    return sendFailed ? { ok: false, reason: 'failed' } : { ok: true };
+}
+
 // Индикатор «печатает» из внешних событий (регены/свайпы в основном чате)
 export function setTyping(key) {
     typingKey = key;
+    emitPhoneEvent('typing', { key: key || null });
     if (isPhoneOpen() && currentScreen === 'thread') render();
 }
 
@@ -7351,12 +7481,30 @@ function showPhoneNotificationPreview(){
     if(element)element.dataset.toastPreview='true';
 }
 
+// Действия уведомлений, отданных внешнему экрану (звонок, доставка…)
+let noticeSeq = 0;
+const noticeActions = new Map();
+export function runNoticeAction(id) {
+    const action = noticeActions.get(id);
+    if (!action) return false;
+    noticeActions.delete(id);
+    try { action(); } catch (error) { console.warn('[GlassPhone] notice action:', error); }
+    return true;
+}
+
 export function toast(text, icon = 'fa-comment-dots', threadKey = null, onOpen = null) {
     text = normalizePhoneSpaces(text);
     if (getSettings().quietMode) return;
     const app = threadKey ? phoneAppForThread(threadKey) : ({'fa-instagram':'ig','fa-x-twitter':'tw','fa-twitter':'tw','fa-paper-plane':'chans','fa-discord':'discord','fa-twitch':'twitch','fa-truck-fast':'shop','fa-box-open':'shop','fa-landmark':'bank','fa-file-invoice-dollar':'bank','fa-wand-sparkles':'events'})[icon];
     if (app && !isPhoneAppInstalled(app)) return;
     text = tr(text); // перевод тостов (точный словарь + regex-правила)
+    // Внешний экран показывает уведомление сам, своим видом
+    if (externalScreenActive()) {
+        const id = `n${++noticeSeq}`;
+        if (onOpen) { noticeActions.set(id, onOpen); while (noticeActions.size > 20) noticeActions.delete(noticeActions.keys().next().value); }
+        emitPhoneEvent('notify', { id, text, icon, kind: toastKind(icon), app: app || null, threadKey: threadKey || null, action: !!onOpen });
+        return null;
+    }
     const style = toastStyleId();
     const el = document.createElement('div');
     el.className = `gp-toast gp-toast-${style} gp-toast-k-${toastKind(icon)}`;

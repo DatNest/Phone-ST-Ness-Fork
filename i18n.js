@@ -423,6 +423,8 @@ const DICT = {
     'Удалить эту категорию?': 'Delete this category?',
     // Настройки (панель расширения)
     'Включено': 'Enabled', 'Плавающая кнопка': 'Floating button',
+    'Экран в TavernOS HUD': 'Screen in TavernOS HUD',
+    'Телефон работает как движок, а показывает его HUD. Без HUD открывается как обычно.': 'The phone runs as an engine and HUD shows it. Without HUD it opens as usual.',
     'Инструкции для модели (теги смс/контактов)': 'Model instructions (sms/contact tags)',
     'Скрывать смс-переписку из ленты чата': 'Hide texting from the chat feed',
     'Профиль для соцсетей:': 'Social profile:', 'Префилл ответа': 'Response prefill', 'Префилл ответа + фигурные пробелы': 'Response prefill + figure spaces', 'Фигурные пробелы в ответе': 'Figure spaces in output',

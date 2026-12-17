@@ -106,3 +106,30 @@ is used to refine the final SMS. No ringtone is introduced.
 
 The setting previously labelled "Без звука" is actually a pause of incoming
 activity; it has been renamed "Приостановить входящие" to avoid confusion.
+
+## TavernOS HUD screen (engine API, 2.60.0-ness.42+hud.engine.1)
+
+The fork can now run as a headless engine behind the TavernOS HUD phone. Nothing
+changes when HUD is not installed or the option is off.
+
+* **Settings → «Экран в TavernOS HUD»** (`externalScreen`, per install). When it is on,
+  the floating phone and its button are hidden; SMS, notifications, "typing…" and the
+  bank are shown by HUD, and the fork still generates and stores everything as before.
+  HUD sets it through `attachScreen()` / `detachScreen()` from its own option.
+* `window.glassPhoneEngine` (API v1, `engine-api.js`): read threads, unread count and
+  bank, send an SMS through the fork (`sendSms`), mark a thread read, list apps (`apps()`, `appOf()`),
+  and mount the phone screen into a host element (`mountScreen(host, {screen,
+  hideApps, palette})`, `unmountScreen()`, `mounted()`, `mountedScreen()`).
+* Events (`on(type, fn)`, `engine-events.js`): `ready`, `screen`, `changed` (messages /
+  bank / apps…), `typing`, `notify`, `open {app, screen}` and `home` (the mounted app
+  went back to its home).
+* Mounted mode: the phone draws without its body and fills the host; `palette`
+  ({tone, text, accent, bg}) recolours it while mounted, the own theme is restored
+  after. `hideApps` hides apps from the App Store that HUD already has. Branded dark
+  apps keep light text on light themes. The photo viewer opens over the page.
+* Installing or removing an app in the App Store sends `changed 'apps'`; marking a
+  chat read sends `changed` only when something was unread.
+* On chat change the screen is reset home first, then handed back to the mounted
+  host. The Events tile opens a running story event directly.
+
+Tests: `node --test tests/*.test.mjs` (adds `engine-events.test.mjs`).

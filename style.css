@@ -2254,6 +2254,17 @@ body.gp-native-shell #gp-screen.gp-screen-bleed { padding-bottom: 14px; }
 }
 #gp-phone.gp-skin-porcelain .gp-app-name { color: #1c2330; text-shadow: 0 1px 3px rgba(255,255,255,.9); }
 #gp-phone.gp-skin-porcelain .gp-in .gp-bubble { box-shadow: 0 2px 8px rgba(60,80,120,.12); }
+/* Светлые темы: фирменные приложения (Instagram, Каналы, Discord, Twitch)
+   остаются тёмными, как в жизни, — внутри них буквы и стекло тёмной темы,
+   иначе тёмный текст темы ложится на их тёмный фон */
+#gp-phone:is(.gp-skin-porcelain, .gp-skin-zephyr) :is(.gp-instagram-shell, .gp-igst-viewer, .gp-channels-list, .gp-dc-skin, .gp-twch-skin) {
+    --gp-text: rgba(255, 255, 255, 0.92); --gp-text-dim: rgba(255, 255, 255, 0.45);
+    --gp-glass: rgba(255, 255, 255, 0.07); --gp-glass-strong: rgba(255, 255, 255, 0.12);
+    --gp-border: rgba(255, 255, 255, 0.16); --gp-border-soft: rgba(255, 255, 255, 0.09);
+    --gp-bg: #202332;
+    color: var(--gp-text);
+}
+#gp-phone:is(.gp-skin-porcelain, .gp-skin-zephyr) .gp-casino-quickbets button.gp-selected { color: var(--gp-text); }
 
 /* Toasts live outside the phone, so inherit the active theme through body classes. */
 body.gp-theme-sunset .gp-toast { background: rgba(74,30,51,.96); border-color: rgba(255,190,160,.3); }
@@ -6111,3 +6122,36 @@ img[data-zoom] { cursor: zoom-in; }
 #gp-phone .gp-wardrobe-preview>div{display:grid;gap:4px;padding-top:7px;border-top:1px solid var(--gp-border-soft)}
 #gp-phone .gp-wardrobe-preview small{color:var(--gp-text-dim);white-space:pre-wrap;font-size:11px}
 #gp-phone .gp-image-repeat-actions>button:disabled{opacity:.55}
+
+/* ═══ Окно во внешнем расширении (mountPhoneScreen, TavernOS HUD) ═══
+   Корпус стоит в чужом экране: рамку, статус-бар и «домой» рисует хозяин окна.
+   Своего оверлея нет — он спрятан, пока корпус в окне. */
+#gp-overlay.gp-mounted { display: none !important; }
+html body #gp-phone.gp-mounted {
+    position: relative !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: inherit !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    animation: none !important;
+    background-color: var(--gp-settings-bg, var(--gp-home-sheet-bg, #26232a));
+    font-size: 14px;
+    line-height: normal;
+    text-align: left;
+    /* Окно в сообщении чата: Таверна красит там <i>, <em>, <q>, <u> своими
+       цветами (.mes_text i). Значки телефона — тоже <i>: пусть берут цвет
+       от родителя, как в своём оверлее */
+    --SmartThemeEmColor: currentColor;
+    --SmartThemeQuoteColor: currentColor;
+    --SmartThemeUnderlineColor: currentColor;
+}
+#gp-phone.gp-mounted > .gp-island,
+#gp-phone.gp-mounted > .gp-statusbar,
+#gp-phone.gp-mounted > .gp-homebar { display: none !important; }

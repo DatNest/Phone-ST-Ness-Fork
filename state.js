@@ -37,6 +37,7 @@ const defaultSettings = () => ({
     phoneAppVersions: {},
     toastPosition: 'center',
     showFab: true,
+    externalScreen: false, // экран — во внешнем расширении (TavernOS HUD), см. engine-events.js
     fabPos: null, // {right, bottom} — сохранённая позиция кнопки
     injectDepth: 0, // глубина инжекта (0 = последний ход)
     // Прятать смс-переписку из ленты чата (сообщения ОСТАЮТСЯ в истории и контексте

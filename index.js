@@ -27,6 +27,9 @@ import { listPhoneImageBlocks } from './external-image-blocks.js';
 import { roleplayCast } from './narrator-context.js';
 import { handleNpcInitiativeTurn, initializeNpcInitiative } from './npc-initiative.js';
 import { PHONE_SOCIAL_PROMPT_DEFAULTS, normalizedSocialPrompts } from './social-prompt-overrides.js';
+import { installEngineApi } from './engine-api.js';
+import { onPhoneEvent, phoneChanged, externalScreenActive, useEngineSettings } from './engine-events.js';
+useEngineSettings(getSettings);
 
 // ── CSS ──
 const cssId = 'glassphone-css';
@@ -63,6 +66,7 @@ function setupSettingsPanel() {
         <div class="gp-settings-quick">
             <label><input type="checkbox" id="gp-set-enabled" ${s.isEnabled ? 'checked' : ''}><span>Включено</span></label>
             <label><input type="checkbox" id="gp-set-fab" ${s.showFab ? 'checked' : ''}><span>Плавающая кнопка</span></label>
+            <label><input type="checkbox" id="gp-set-external" ${s.externalScreen ? 'checked' : ''}><span>Экран в TavernOS HUD<small id="gp-external-hint">Телефон работает как движок, а показывает его HUD. Без HUD открывается как обычно.</small></span></label>
             <label><input type="checkbox" id="gp-set-inject" ${s.injectPrompt ? 'checked' : ''}><span>Инструкции для модели</span></label>
             <label><input type="checkbox" id="gp-set-quiet" ${s.quietMode ? 'checked' : ''}><span>Приостановить входящие<small class="gp-quiet-hint">Отключает инициативные SMS и звонки. Звука звонков в телефоне нет.</small></span></label>
         </div>
@@ -337,6 +341,10 @@ function setupSettingsPanel() {
         getSettings().showFab = this.checked;
         saveSettingsDebounced();
         updateFabBadge();
+    });
+    $('#gp-set-external').on('change', function () {
+        // То же, что setExternalScreen из API: закрыть свой экран, сказать HUD
+        window.glassPhoneEngine?.setExternalScreen?.(this.checked);
     });
     $('#gp-set-inject').on('change', function () {
         getSettings().injectPrompt = this.checked;
@@ -776,6 +784,15 @@ jQuery(async () => {
         getSettings();
         setupSettingsPanel();
         initUI();
+        // Внешний экран (TavernOS HUD): кнопка телефона прячется, пока он подключён
+        onPhoneEvent('screen', () => {
+            updateFabBadge();
+            if (externalScreenActive() && isPhoneOpen()) closePhone();
+            const box = document.getElementById('gp-set-external');
+            if (box) box.checked = getSettings().externalScreen === true;
+        });
+        onPhoneEvent('changed', () => updateFabBadge());
+        installEngineApi();
         let instagramJournalTimer;
         window.addEventListener('gp:instagram',({detail})=>{
             if(detail?.owner!==getMeta())return;
@@ -846,6 +863,7 @@ jQuery(async () => {
             updatePhoneInjection();
             applyChatHiding();
             setTimeout(applyChatHiding, 350); // второй проход — переживает ре-рендер ST
+            phoneChanged('message');
             if (isPhoneOpen()) render();
         };
         initializeNpcInitiative();
@@ -860,7 +878,7 @@ jQuery(async () => {
             eventSource.on(event_types.GENERATION_ENDED, onNewMessage);
             // After the RP response completes: no concurrent AI request with the narrator.
             eventSource.on(event_types.GENERATION_ENDED, () => {
-                void handleNpcInitiativeTurn({notifyIncomingCall,checkNewIncoming,updateFabBadge,render,isPhoneOpen})
+                void handleNpcInitiativeTurn({notifyIncomingCall,checkNewIncoming,updateFabBadge:()=>{phoneChanged('npc');updateFabBadge();},render,isPhoneOpen})
                     .catch(e=>console.warn('[GlassPhone] NPC initiative:',e));
             });
         }
@@ -870,6 +888,7 @@ jQuery(async () => {
             refreshStoryClockStatus();
             updatePhoneInjection();
             applyChatHiding();
+            phoneChanged('sent');
             if (isPhoneOpen()) render();
         });
         if (event_types.USER_MESSAGE_RENDERED) {
@@ -894,6 +913,7 @@ jQuery(async () => {
             try { harvestPlanTags(); } catch (e) { console.warn('[GlassPhone] Calendar tags:', e); }
             checkNewIncoming({ silent: true });
             applyChatHiding();
+            phoneChanged('edit');
             if (isPhoneOpen()) render();
         };
         if (event_types.MESSAGE_DELETED) eventSource.on(event_types.MESSAGE_DELETED, onEdit);
@@ -926,6 +946,7 @@ jQuery(async () => {
                     // Ник юзера per-chat — обновляем поле в настройках
                     try { $('#gp-set-handle').val(getUserHandle().replace(/^@/, '')); } catch (e) { /* ignore */ }
                     try { invalidateStoryClockCache(); refreshRpMarkerForm(); refreshStoryClockForm(); } catch (e) { /* ignore */ }
+                    phoneChanged('chat');
                     if (isPhoneOpen()) render();
                 }, 150);
             });
