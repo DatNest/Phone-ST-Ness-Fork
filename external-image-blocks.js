@@ -2,6 +2,7 @@ import { phoneTextPrompt, normalizePhoneSpaces, parsePhoneJson, normalizePhoneMo
 import { requireCompleteImagePrompt } from './image-prompt-completion.js';
 import { extensionNames, extension_settings } from '../../../extensions.js';
 import { getSettings, stripThink } from './state.js';
+import { applyPhoneTextRules, buildPhoneJailbreakPrompt } from './phone-jailbreak.js';
 
 // Read every saved set, not only the currently active ExtBlocks preset.
 export function collectImageBlocks(settings, character) {
@@ -63,8 +64,9 @@ function imageInstruction(data,figureSpaces=false) {
     };
 }
 
-export async function parseExternalImagePrompt(raw, parser, blockName,figureSpaces=false) {
-    let text = normalizePhoneModelResult(stripThink(String(raw || '')),figureSpaces).trim();
+export async function parseExternalImagePrompt(raw, parser, blockName,figureSpaces=false,rules=[]) {
+    const transformed = applyPhoneTextRules(stripThink(String(raw || '')), rules, true);
+    let text = normalizePhoneModelResult(transformed,figureSpaces).trim();
     if (!text) throw new Error('Внешний блок вернул пустой промпт.');
     if (typeof parser?.parseImageTags === 'function') {
         const tags = await parser.parseImageTags(text, { forceAll: true });
@@ -138,12 +140,18 @@ export async function generatePhoneBlockPrompt(post, { imageContext = '', parser
     }
     messages.push({ role: 'user', content: `Create exactly one image instruction in the configured block’s format; ${post.hudEnglishPrompt ? (post.hudTags ? 'Write the image prompt in English Danbooru tags only, including translated appearance and clothing. Keep the block format.' : 'Write the image prompt in English only, translating all visual details including clothing and appearance. Keep the block format.') : ''} no commentary. Use the requested visual, not another roleplay moment. Describe visible subjects only; captions and app names are context, not text/UI to draw unless explicitly requested. ${post.kind==='atelier'?'Atelier: depict the actual artwork and its requested medium and composition, not the artist, a phone UI or a photo of the artwork unless requested.':''}\nApp: ${post.kind || 'ig'}; photographer: ${post.author || ''}\nBehind camera: ${post._behindCamera ? post._cameraName || post.author || 'author' : 'unspecified'}\n${post.mms ? 'MMS: the user is the recipient, outside the frame unless explicitly pictured.\n' : ''}Requested photo:\n${scene}\nFraming: ${post.framing || ''}\n${imageContext ? 'Relevant appearance/preset details (only for pictured subjects):\n' + imageContext : ''}` });
     messages = await MacroService.checkAllMacros(messages);
-    // Capture the switch for this entire request; leave other ExtBlocks runs alone.
-    const figureSpaces=!!getSettings().useFigureSpaces;
-    if(figureSpaces){
-        const last=messages.findLastIndex(message=>message.role==='user'&&typeof message.content==='string');
-        if(last>=0)messages[last]={...messages[last],content:phoneTextPrompt(messages[last].content,true)};
-        else messages.push({role:'user',content:phoneTextPrompt('',true)});
+    // Apply phone-specific text controls only to the final instruction, not
+    // ExtBlocks templates, context messages, macros, or transport metadata.
+    const phoneSettings = getSettings();
+    const figureSpaces = !!phoneSettings.jailbreakFigureSpaces;
+    const last = messages.findLastIndex(message => message.role === 'user' && typeof message.content === 'string');
+    if (last >= 0) {
+        let content = applyPhoneTextRules(messages[last].content, phoneSettings.jailbreakRules, false);
+        content = buildPhoneJailbreakPrompt(content, phoneSettings.jailbreakEnabled, phoneSettings.jailbreakText);
+        messages[last] = { ...messages[last], content: phoneTextPrompt(content, figureSpaces) };
+    } else {
+        let content = buildPhoneJailbreakPrompt('', phoneSettings.jailbreakEnabled, phoneSettings.jailbreakText);
+        messages.push({ role: 'user', content: phoneTextPrompt(content, figureSpaces) });
     }
     if (signal?.aborted) throw new DOMException('Генерация остановлена', 'AbortError');
     const presetName = block.api_preset || extension_settings.ExtBlocks.active_api_preset;
@@ -160,5 +168,5 @@ export async function generatePhoneBlockPrompt(post, { imageContext = '', parser
     finally { signal?.removeEventListener('abort', abort); }
     if (signal?.aborted) throw new DOMException('Генерация остановлена', 'AbortError');
     requireCompleteImagePrompt(data);
-    return await parseExternalImagePrompt(ApiService.extractMessageFromData(data, preset), parser, block.name,figureSpaces);
+    return await parseExternalImagePrompt(ApiService.extractMessageFromData(data, preset), parser, block.name, figureSpaces, phoneSettings.jailbreakRules);
 }
