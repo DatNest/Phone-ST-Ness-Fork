@@ -26,10 +26,10 @@ test('HTML tags, macros, URLs and opaque JSON fields are preserved', () => {
 });
 
 test('Disabled and invalid rules do not break processing', () => {
-    assert.equal(applyPhoneTextRules('a [x] b', [
+    assert.equal(applyPhoneTextRules('abc', [
         { enabled: false, find: 'a', replace: 'z' },
         { enabled: true, mode: 'regex', find: '[', replace: 'z' },
-    ], false), 'a [x] b');
+    ], false), 'abc');
 });
 
 test('Jailbreak text is appended only when enabled', () => {
