@@ -19,18 +19,13 @@ export function parsePhoneJson(raw) {
 }
 
 
-export const FIGURE_SPACE_RULE = `<additional_formatting>
-- Use FIGURE SPACE (U+2007) between words instead of the normal space (U+0020).
-- Also use FIGURE SPACE (U+2007) after punctuation where a space would normally appear.
-- Do not mix normal spaces with FIGURE SPACE; all word separation must use FIGURE SPACE (U+2007) only.
-</additional_formatting>`;
-
-// A formatting instruction for generated human-readable text, never a rewrite
-// of the existing roleplay, prompt data, URLs or the transport envelope.
-export function phoneTextPrompt(prompt, enabled=false) {
+// Append an editable formatting instruction to the prompt. The text itself
+// lives in persistent JAILBREAK settings rather than being fixed in this module.
+export function phoneTextPrompt(prompt, enabled=false, ruleText='') {
     const text=String(prompt??'').trim();
-    if(!enabled)return text;
-    return text+'\n\n'+FIGURE_SPACE_RULE+'\nKeep JSON syntax, keys, canonical names, identifiers, URLs, paths, numbers, delimiters and machine-readable formats valid and unchanged.';
+    const rule=String(ruleText??'').trim();
+    if(!enabled || !rule)return text;
+    return text+'\n\n'+rule+'\nKeep JSON syntax, keys, canonical names, identifiers, URLs, paths, numbers, delimiters and machine-readable formats valid and unchanged.';
 }
 
 // Normalize complete JSON with the existing schema-aware parser. Preserve
