@@ -811,7 +811,7 @@ function setupSettingsPanel() {
         saveJailbreakForm();
         toast('Настройки JAILBREAK сохранены', 'fa-check');
     });
-    $('#gp-set-jb-enabled,#gp-set-jb-text,#gp-set-jb-figspaces').on('change', saveJailbreakForm);
+    $('#gp-set-jb-enabled,#gp-set-jb-text,#gp-set-jb-figspaces').on('input change', saveJailbreakForm);
     jailbreakRoot?.addEventListener('change', saveJailbreakForm);
     jailbreakRoot?.addEventListener('input', saveJailbreakForm);
     jailbreakRoot?.addEventListener('click', event => {
