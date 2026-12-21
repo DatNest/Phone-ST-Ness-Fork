@@ -150,7 +150,21 @@ function setupSettingsPanel() {
                     <label><input type="checkbox" id="gp-set-scam" ${s.scamEnabled !== false ? 'checked' : ''}><span>Спам и мошенники в смс</span></label>
                     <label><input type="checkbox" id="gp-set-anon" ${s.anonChannel !== false ? 'checked' : ''}><span>Анонимка «Подслушано» в каналах</span></label>
                     <label><input type="checkbox" id="gp-set-prefill" ${s.usePrefill ? 'checked' : ''}><span>Префилл ответа</span></label>
-                    <label><input type="checkbox" id="gp-set-figspaces" ${s.useFigureSpaces ? 'checked' : ''}><span>Фигурные пробелы во всех текстовых запросах телефона</span></label>
+                </div>
+            </div>
+        </details>
+
+        <details class="gp-settings-group" id="gp-jailbreak-settings">
+            <summary><i class="fa-solid fa-shield-halved"></i><span><b>JAILBREAK</b><small>Дополнительная инструкция и замены текста</small></span><i class="fa-solid fa-chevron-down gp-settings-chevron"></i></summary>
+            <div class="gp-settings-group-body gp-settings-grid">
+                <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-enabled" ${s.jailbreakEnabled ? 'checked' : ''}> Включить пользовательский jailbreak</span></label>
+                <label class="gp-settings-field gp-settings-wide"><span>Текст jailbreak</span><textarea id="gp-set-jb-text" class="text_pole" rows="8" spellcheck="false"></textarea><small>Добавляется к текстовым запросам телефона. Не заменяет встроенные проверки структуры и данных.</small></label>
+                <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-figspaces" ${s.jailbreakFigureSpaces ? 'checked' : ''}> Фигурные пробелы U+2007 (совместимость со старой настройкой)</span></label>
+                <div class="gp-settings-wide gp-jb-rules-heading"><b>Правила замены</b><small>Каждое правило применяется ко всем совпадениям. Пустая замена удаляет найденный фрагмент.</small></div>
+                <div id="gp-jb-rules" class="gp-settings-wide"></div>
+                <div class="gp-settings-wide gp-settings-control-row">
+                    <button type="button" class="menu_button" id="gp-jb-add-rule"><i class="fa-solid fa-plus"></i> Добавить правило</button>
+                    <button type="button" class="menu_button" id="gp-jb-save">Сохранить JAILBREAK</button>
                 </div>
             </div>
         </details>
@@ -754,9 +768,60 @@ function setupSettingsPanel() {
         getSettings().usePrefill = this.checked;
         saveSettingsDebounced();
     });
-    $('#gp-set-figspaces').on('change', function () {
-        getSettings().useFigureSpaces = this.checked;
+
+    const jailbreakRoot = document.getElementById('gp-jb-rules');
+    const jailbreakRules = () => getSettings().jailbreakRules;
+    $('#gp-set-jb-text').val(getSettings().jailbreakText || '');
+    const renderJailbreakRules = () => {
+        if (!jailbreakRoot) return;
+        jailbreakRoot.replaceChildren();
+        jailbreakRules().forEach((rule, index) => {
+            const row = document.createElement('div');
+            row.className = 'gp-jb-rule';
+            row.dataset.index = String(index);
+            row.innerHTML = '<div class="gp-jb-rule-top"><label><input type="checkbox" class="gp-jb-enabled"><span>Включено</span></label><select class="text_pole gp-jb-mode" aria-label="Режим поиска"><option value="literal">Обычный текст</option><option value="regex">Regex</option></select><button type="button" class="menu_button gp-jb-remove" aria-label="Удалить правило"><i class="fa-solid fa-trash"></i></button></div><label class="gp-settings-field"><span>Что найти</span><input class="text_pole gp-jb-find" type="text" spellcheck="false"></label><label class="gp-settings-field"><span>На что заменить</span><input class="text_pole gp-jb-replace" type="text" spellcheck="false"></label>';
+            row.querySelector('.gp-jb-enabled').checked = rule.enabled !== false;
+            row.querySelector('.gp-jb-mode').value = rule.mode === 'regex' ? 'regex' : 'literal';
+            row.querySelector('.gp-jb-find').value = String(rule.find ?? '');
+            row.querySelector('.gp-jb-replace').value = String(rule.replace ?? '');
+            jailbreakRoot.appendChild(row);
+        });
+    };
+    const saveJailbreakForm = () => {
+        const settings = getSettings();
+        settings.jailbreakEnabled = $('#gp-set-jb-enabled').prop('checked');
+        settings.jailbreakText = String($('#gp-set-jb-text').val() || '');
+        settings.jailbreakFigureSpaces = $('#gp-set-jb-figspaces').prop('checked');
+        settings.jailbreakRules = [...(jailbreakRoot?.querySelectorAll('.gp-jb-rule') || [])].map((row, index) => ({
+            id: String(jailbreakRules()[index]?.id || 'rule-' + (index + 1)),
+            enabled: row.querySelector('.gp-jb-enabled').checked,
+            mode: row.querySelector('.gp-jb-mode').value === 'regex' ? 'regex' : 'literal',
+            find: row.querySelector('.gp-jb-find').value,
+            replace: row.querySelector('.gp-jb-replace').value,
+        }));
         saveSettingsDebounced();
+    };
+    renderJailbreakRules();
+    $('#gp-jb-add-rule').on('click', () => {
+        jailbreakRules().push({ id: 'rule-' + Date.now(), enabled: true, mode: 'literal', find: '', replace: '' });
+        renderJailbreakRules();
+        saveJailbreakForm();
+    });
+    $('#gp-jb-save').on('click', () => {
+        saveJailbreakForm();
+        toast('Настройки JAILBREAK сохранены', 'fa-check');
+    });
+    $('#gp-set-jb-enabled,#gp-set-jb-text,#gp-set-jb-figspaces').on('change', saveJailbreakForm);
+    jailbreakRoot?.addEventListener('change', saveJailbreakForm);
+    jailbreakRoot?.addEventListener('input', saveJailbreakForm);
+    jailbreakRoot?.addEventListener('click', event => {
+        const remove = event.target.closest('.gp-jb-remove');
+        if (!remove) return;
+        const row = remove.closest('.gp-jb-rule');
+        const index = Number(row?.dataset.index);
+        if (Number.isInteger(index)) jailbreakRules().splice(index, 1);
+        renderJailbreakRules();
+        saveJailbreakForm();
     });
     // Проверка профиля подключения — показывает РЕАЛЬНУЮ ошибку (а не «API request failed»)
     $('#gp-profile-test').on('click', async function () {
