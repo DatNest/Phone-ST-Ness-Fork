@@ -194,6 +194,7 @@ export function getSettings() {
     }
     delete s.useFigureSpaces;
     if (typeof s.jailbreakText !== 'string') s.jailbreakText = '';
+    if (typeof s.jailbreakFigureSpacesText !== 'string') s.jailbreakFigureSpacesText = def.jailbreakFigureSpacesText;
     if (!Array.isArray(s.jailbreakRules)) s.jailbreakRules = [];
     s.jailbreakRules = s.jailbreakRules.filter(rule => rule && typeof rule === 'object')
         .map((rule, index) => ({
