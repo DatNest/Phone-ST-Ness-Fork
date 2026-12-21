@@ -1327,8 +1327,8 @@ function normalizePhoneResult(text) {
     return /^[\s\u200b\u2060]*[\[{]/.test(text) ? text : normalizePhoneSpaces(text);
 }
 
-function buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces) {
-    const userPrompt = phoneTextPrompt(prompt,useFigureSpaces);
+function buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces, figureSpaceRule) {
+    const userPrompt = phoneTextPrompt(prompt,useFigureSpaces,figureSpaceRule);
     const messages = [{ role: 'user', content: userPrompt }];
     // ВАЖНО: assistant-prefill обязан быть последним сообщением. Любая инструкция
     // после него создаст новый turn и превратит префилл в обычный прошлый ответ.
@@ -1337,8 +1337,8 @@ function buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces) {
 }
 
 // Фолбэк только для путей, которые физически не умеют принимать messages.
-function legacyPrompt(prompt, prefill, usePrefill, useFigureSpaces) {
-    let out = phoneTextPrompt(prompt,useFigureSpaces);
+function legacyPrompt(prompt, prefill, usePrefill, useFigureSpaces, figureSpaceRule) {
+    let out = phoneTextPrompt(prompt,useFigureSpaces,figureSpaceRule);
     if (usePrefill) {
         out += `\n\nContinue this JSON prefix without repeating it; prefix + continuation must match the requested schema:\n${prefill}`;
     }
@@ -1456,11 +1456,12 @@ async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill =
     maxTokens = storyClock ? resolveClockTokenLimit(SillyTavern.getContext(),profileId,amount_gen) : socialTokenLimit(imageText);
     const usePrefill = !storyClock && !!(st.usePrefill && prefill) && !_noPrefill.has(profileId || '(current)');
     const useFigureSpaces = !!st.jailbreakFigureSpaces;
+    const figureSpaceRule = String(st.jailbreakFigureSpacesText ?? '');
     const jailbreakRules = Array.isArray(st.jailbreakRules) ? st.jailbreakRules : [];
     const sourcePrompt = storyClock ? String(prompt ?? '') : applyPhoneTextRules(prompt, jailbreakRules, false);
     const preparedPrompt = storyClock ? sourcePrompt : buildPhoneJailbreakPrompt(sourcePrompt, st.jailbreakEnabled, st.jailbreakText);
-    const messages = buildGenerationMessages(preparedPrompt, prefill, usePrefill, useFigureSpaces);
-    const fallbackPrompt = legacyPrompt(preparedPrompt, prefill, usePrefill, useFigureSpaces);
+    const messages = buildGenerationMessages(preparedPrompt, prefill, usePrefill, useFigureSpaces, figureSpaceRule);
+    const fallbackPrompt = legacyPrompt(preparedPrompt, prefill, usePrefill, useFigureSpaces, figureSpaceRule);
 
     const finish = (raw) => {
         checkActivity();
@@ -1624,7 +1625,7 @@ export async function testSocialProfile() {
             applyPhoneTextRules('Reply with exactly: ok', st.jailbreakRules, false),
             st.jailbreakEnabled, st.jailbreakText
         );
-        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: phoneTextPrompt(testPrompt,st.jailbreakFigureSpaces) }], socialTokenLimit());
+        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: phoneTextPrompt(testPrompt,st.jailbreakFigureSpaces,st.jailbreakFigureSpacesText) }], socialTokenLimit());
         const out = applyPhoneTextRules(normalizePhoneModelResult(res.content,st.jailbreakFigureSpaces).trim(), st.jailbreakRules, true);
         // Наружу — куда РЕАЛЬНО ушёл запрос (видно, что не основное подключение)
         const where = res.info || built?.info || '?';
