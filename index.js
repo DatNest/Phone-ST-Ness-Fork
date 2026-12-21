@@ -159,7 +159,8 @@ function setupSettingsPanel() {
             <div class="gp-settings-group-body gp-settings-grid">
                 <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-enabled" ${s.jailbreakEnabled ? 'checked' : ''}> Включить пользовательский jailbreak</span></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Текст jailbreak</span><textarea id="gp-set-jb-text" class="text_pole" rows="8" spellcheck="false"></textarea><small>Добавляется к текстовым запросам телефона. Не заменяет встроенные проверки структуры и данных.</small></label>
-                <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-figspaces" ${s.jailbreakFigureSpaces ? 'checked' : ''}> Фигурные пробелы U+2007 (совместимость со старой настройкой)</span></label>
+                <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-figspaces" ${s.jailbreakFigureSpaces ? 'checked' : ''}> Дополнительное правило форматирования пробелов</span></label>
+                <label class="gp-settings-field gp-settings-wide"><span>Текст правила (можно редактировать)</span><textarea id="gp-set-jb-figspaces-text" class="text_pole" rows="5" spellcheck="false"></textarea><small>Это отдельная инструкция для модели. Её можно переписать, сократить или полностью очистить.</small></label>
                 <div class="gp-settings-wide gp-jb-rules-heading"><b>Правила замены</b><small>Каждое правило применяется ко всем совпадениям. Пустая замена удаляет найденный фрагмент.</small></div>
                 <div id="gp-jb-rules" class="gp-settings-wide"></div>
                 <div class="gp-settings-wide gp-settings-control-row">
@@ -772,6 +773,7 @@ function setupSettingsPanel() {
     const jailbreakRoot = document.getElementById('gp-jb-rules');
     const jailbreakRules = () => getSettings().jailbreakRules;
     $('#gp-set-jb-text').val(getSettings().jailbreakText || '');
+    $('#gp-set-jb-figspaces-text').val(getSettings().jailbreakFigureSpacesText || '');
     const renderJailbreakRules = () => {
         if (!jailbreakRoot) return;
         jailbreakRoot.replaceChildren();
@@ -792,6 +794,7 @@ function setupSettingsPanel() {
         settings.jailbreakEnabled = $('#gp-set-jb-enabled').prop('checked');
         settings.jailbreakText = String($('#gp-set-jb-text').val() || '');
         settings.jailbreakFigureSpaces = $('#gp-set-jb-figspaces').prop('checked');
+        settings.jailbreakFigureSpacesText = String($('#gp-set-jb-figspaces-text').val() || '');
         settings.jailbreakRules = [...(jailbreakRoot?.querySelectorAll('.gp-jb-rule') || [])].map((row, index) => ({
             id: String(jailbreakRules()[index]?.id || 'rule-' + (index + 1)),
             enabled: row.querySelector('.gp-jb-enabled').checked,
@@ -811,7 +814,7 @@ function setupSettingsPanel() {
         saveJailbreakForm();
         toast('Настройки JAILBREAK сохранены', 'fa-check');
     });
-    $('#gp-set-jb-enabled,#gp-set-jb-text,#gp-set-jb-figspaces').on('input change', saveJailbreakForm);
+    $('#gp-set-jb-enabled,#gp-set-jb-text,#gp-set-jb-figspaces,#gp-set-jb-figspaces-text').on('input change', saveJailbreakForm);
     jailbreakRoot?.addEventListener('change', saveJailbreakForm);
     jailbreakRoot?.addEventListener('input', saveJailbreakForm);
     jailbreakRoot?.addEventListener('click', event => {
