@@ -29,10 +29,11 @@ test('Every phone-owned text route uses the shared setting',()=>{
  const social=source('social.js'),external=source('external-image-blocks.js');
  assert.match(social,/const useFigureSpaces = !!st.jailbreakFigureSpaces;/);
  assert.equal((social.match(/phoneTextPrompt\(prompt,useFigureSpaces\)/g)||[]).length,2);
- assert.match(social,/useFigureSpaces\\s*\\?\\s*normalizePhoneModelResult\\(text,true\\)/);
+ assert.match(social,/useFigureSpaces\s*\?\s*normalizePhoneModelResult\(text,true\)/);
  assert.match(social,/phoneTextPrompt\(testPrompt,st.jailbreakFigureSpaces\)/);
  assert.match(external,/const figureSpaces = !!phoneSettings.jailbreakFigureSpaces/);
- assert.match(external,/phoneTextPrompt\\(content, figureSpaces\\)/);
+ assert.match(external,/phoneTextPrompt\(content, figureSpaces\)/);
  assert.match(external,/block.name,figureSpaces\)/);
- assert.match(source('index.js'),/gp-set-jb-figspaces/);\n assert.doesNotMatch(source('index.js'),/gp-set-figspaces/);
+ assert.match(source('index.js'),/gp-set-jb-figspaces/);
+ assert.doesNotMatch(source('index.js'),/gp-set-figspaces/);
 });
