@@ -19,10 +19,10 @@ test('HTML tags, macros, URLs and opaque JSON fields are preserved', () => {
     assert.equal(applyPhoneTextRules(prose, [{ enabled: true, find: 'cat', replace: 'dog' }], false), 'dog <cat> {{cat}} https://cat.example');
     const promptJson = '{"schema":{"text":"cat"}} cat';
     assert.equal(applyPhoneTextRules(promptJson, [{ enabled: true, find: 'cat', replace: 'dog' }], false), '{"schema":{"text":"cat"}} dog');
-    const json = JSON.parse(applyPhoneTextRules('{"text":"cat <b>cat</b>","id":"cat","url":"https://cat.example","handle":"@cat"}', [
+    const json = JSON.parse(applyPhoneTextRules('{"text":"cat <b>cat</b>","id":"cat","url":"https://cat.example","handle":"@cat","messageId":"cat"}', [
         { enabled: true, find: 'cat', replace: 'dog' },
     ]));
-    assert.deepEqual(json, { text: 'dog <b>dog</b>', id: 'cat', url: 'https://cat.example', handle: '@cat' });
+    assert.deepEqual(json, { text: 'dog <b>dog</b>', id: 'cat', url: 'https://cat.example', handle: '@cat', messageId: 'cat' });
 });
 
 test('Disabled and invalid rules do not break processing', () => {
