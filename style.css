@@ -6155,3 +6155,18 @@ html body #gp-phone.gp-mounted {
 #gp-phone.gp-mounted > .gp-island,
 #gp-phone.gp-mounted > .gp-statusbar,
 #gp-phone.gp-mounted > .gp-homebar { display: none !important; }
+
+
+/* JAILBREAK editor: compact rule cards inside the native settings surface. */
+#gp-settings-drawer .gp-jb-rules-heading{display:grid;gap:3px;padding-top:5px}
+#gp-settings-drawer .gp-jb-rules-heading>b{font-size:12px}
+#gp-settings-drawer #gp-jb-rules{display:grid;gap:8px;min-width:0}
+#gp-settings-drawer .gp-jb-rule{display:grid;gap:8px;min-width:0;padding:10px;border:1px solid var(--gp-settings-border);border-radius:11px;background:var(--gp-settings-field)}
+#gp-settings-drawer .gp-jb-rule-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 38px;gap:7px;align-items:center}
+#gp-settings-drawer .gp-jb-rule-top>label{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px}
+#gp-settings-drawer .gp-jb-rule-top .gp-jb-mode{width:100%;min-width:0}
+#gp-settings-drawer .gp-jb-rule-top .gp-jb-remove{width:38px;min-width:38px;padding:0}
+#gp-settings-drawer .gp-jb-rule .gp-settings-field{gap:4px}
+#gp-settings-drawer .gp-jb-rule .text_pole{width:100%;min-width:0;box-sizing:border-box}
+#gp-settings-drawer #gp-jb-add-rule,#gp-settings-drawer #gp-jb-save{flex:1}
+@media(max-width:420px){#gp-settings-drawer .gp-jb-rule-top{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 36px}}
