@@ -159,7 +159,7 @@ function setupSettingsPanel() {
             <div class="gp-settings-group-body gp-settings-grid">
                 <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-enabled" ${s.jailbreakEnabled ? 'checked' : ''}> Включить пользовательский jailbreak</span></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Текст jailbreak</span><textarea id="gp-set-jb-text" class="text_pole" rows="8" spellcheck="false"></textarea><small>Добавляется к текстовым запросам телефона. Не заменяет встроенные проверки структуры и данных.</small></label>
-                <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-figspaces" ${s.jailbreakFigureSpaces ? 'checked' : ''}> Дополнительное правило форматирования пробелов</span></label>
+                <label class="gp-settings-field gp-settings-wide"><span><input type="checkbox" id="gp-set-jb-figspaces" ${s.jailbreakFigureSpaces ? 'checked' : ''}> Включить правило фигурных пробелов U+2007</span></label>
                 <label class="gp-settings-field gp-settings-wide"><span>Текст правила (можно редактировать)</span><textarea id="gp-set-jb-figspaces-text" class="text_pole" rows="5" spellcheck="false"></textarea><small>Это отдельная инструкция для модели. Её можно переписать, сократить или полностью очистить.</small></label>
                 <div class="gp-settings-wide gp-jb-rules-heading"><b>Правила замены</b><small>Каждое правило применяется ко всем совпадениям. Пустая замена удаляет найденный фрагмент.</small></div>
                 <div id="gp-jb-rules" class="gp-settings-wide"></div>
