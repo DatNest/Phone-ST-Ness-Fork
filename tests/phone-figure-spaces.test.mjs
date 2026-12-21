@@ -1,17 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {FIGURE_SPACE_RULE,phoneTextPrompt,normalizePhoneModelResult,parsePhoneJson} from '../phone-text.js';
+import {phoneTextPrompt,normalizePhoneModelResult,parsePhoneJson} from '../phone-text.js';
 
-test('Formatting instruction is shared and independent of prefill',()=>{
+test('Editable formatting instruction is appended only when enabled',()=>{
  const prompt='Return JSON: {"text":"hello world"}';
- assert.equal(phoneTextPrompt(prompt,false),prompt);
- assert.equal(phoneTextPrompt(prompt,true).split('<additional_formatting>').length,2);
- assert.ok(phoneTextPrompt(prompt,true).includes(FIGURE_SPACE_RULE));
- assert.match(FIGURE_SPACE_RULE,/Also use FIGURE SPACE \(U\+2007\) after punctuation/);
- assert.ok(phoneTextPrompt(prompt,true).startsWith(prompt));
+ const rule='<additional_formatting>Use FIGURE SPACE (U+2007).</additional_formatting>';
+ assert.equal(phoneTextPrompt(prompt,false,rule),prompt);
+ assert.equal(phoneTextPrompt(prompt,true,''),prompt);
+ assert.equal(phoneTextPrompt(prompt,true,rule),prompt+'\\n\\n'+rule+'\\nKeep JSON syntax, keys, canonical names, identifiers, URLs, paths, numbers, delimiters and machine-readable formats valid and unchanged.');
+ assert.ok(phoneTextPrompt(prompt,true,rule).startsWith(prompt));
 });
-
 test('Plain and structured model outputs restore ordinary prose spaces',()=>{
  assert.equal(normalizePhoneModelResult('Привет,\u2007как\u2007дела?',true),'Привет, как дела?');
  assert.equal(normalizePhoneModelResult('1997-10-23\u2007|\u200717:30',true),'1997-10-23 | 17:30');
@@ -34,6 +33,6 @@ test('Every phone-owned text route uses the shared setting',()=>{
  assert.match(external,/const figureSpaces = !!phoneSettings.jailbreakFigureSpaces/);
  assert.match(external,/phoneTextPrompt\(content, figureSpaces\)/);
  assert.match(external,/block.name,figureSpaces\)/);
- assert.match(source('index.js'),/gp-set-jb-figspaces/);
+ assert.match(source('index.js'),/gp-set-jb-figspaces/);\n assert.match(source('index.js'),/gp-set-jb-figspaces-text/);
  assert.doesNotMatch(source('index.js'),/gp-set-figspaces/);
 });
