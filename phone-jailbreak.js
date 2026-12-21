@@ -1,6 +1,6 @@
 // Safe user-configurable transformations for generated phone text.
 const PROTECTED = /(\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60|<[^>]*>|\{\{[\s\S]*?\}\}|https?:\/\/[^\s<>"']+|\b[A-Z0-9_-]{24,}\b|%(?:[A-Z0-9_]+)%)/gi;
-const OPAQUE_KEY = /^(?:id|key|ak|handle|url|image|img|avatar|src|path|source|dedupe|marker|apiKey|token|type|role|status|kind|app|action|method|format|version)$/i;
+const OPAQUE_KEY = /^(?:id|key|ak|handle|url|image|img|avatar|src|path|source|dedupe|marker|apiKey|token|type|role|status|kind|app|action|method|format|version|aspectRatio|aspect_ratio|imageSize|image_size|quality|preset|style|model|mimeType|contentType|timestamp|date|time|count|limit|width|height|seed|strength|sampler|steps)$/i;
 
 function replaceReadable(value, rules) {
     const active = (Array.isArray(rules) ? rules : []).filter(rule =>
