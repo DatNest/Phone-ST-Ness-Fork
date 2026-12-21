@@ -14,6 +14,7 @@ import { resolvePhoneImageAspect } from './image-aspect.js';
 import { isPhoneAppInstalled, phoneAppForThread } from './state.js';
 import { phonePlatformApp } from './phone-apps.js';
 import { normalizePhoneSpaces, parsePhoneJson, phoneTextPrompt, normalizePhoneModelResult } from './phone-text.js';
+import { applyPhoneTextRules, buildPhoneJailbreakPrompt } from './phone-jailbreak.js';
 import { buildPhoneCallContext, buildPhoneConversationContext, loreText } from './call-context.js';
 import { callSpeaker, callTurnText, validateDelegatedTurns } from './call-transcript.js';
 import { generateRaw, user_avatar, getThumbnailUrl, saveSettingsDebounced, amount_gen } from '../../../../script.js';
@@ -1454,16 +1455,20 @@ async function socialGenCore(prompt, { maxTokens = 1024, image = null, prefill =
     // Do not inherit a low social-app limit or a prose/assistant prefill setting.
     maxTokens = storyClock ? resolveClockTokenLimit(SillyTavern.getContext(),profileId,amount_gen) : socialTokenLimit(imageText);
     const usePrefill = !storyClock && !!(st.usePrefill && prefill) && !_noPrefill.has(profileId || '(current)');
-    const useFigureSpaces = !!st.useFigureSpaces;
-    const messages = buildGenerationMessages(prompt, prefill, usePrefill, useFigureSpaces);
-    const fallbackPrompt = legacyPrompt(prompt, prefill, usePrefill, useFigureSpaces);
+    const useFigureSpaces = !!st.jailbreakFigureSpaces;
+    const jailbreakRules = Array.isArray(st.jailbreakRules) ? st.jailbreakRules : [];
+    const sourcePrompt = storyClock ? String(prompt ?? '') : applyPhoneTextRules(prompt, jailbreakRules, false);
+    const preparedPrompt = storyClock ? sourcePrompt : buildPhoneJailbreakPrompt(sourcePrompt, st.jailbreakEnabled, st.jailbreakText);
+    const messages = buildGenerationMessages(preparedPrompt, prefill, usePrefill, useFigureSpaces);
+    const fallbackPrompt = legacyPrompt(preparedPrompt, prefill, usePrefill, useFigureSpaces);
 
     const finish = (raw) => {
         checkActivity();
         let out = cleanGenOutput(raw);
-        // The switch controls the complete new request/response formatting
-        // cycle. The old compatibility cleanup remains for existing callers.
-        const finishText=text=>useFigureSpaces?normalizePhoneModelResult(text,true):storyClock?text:normalizePhoneResult(text);
+        const finishText = text => {
+            const normalized = useFigureSpaces ? normalizePhoneModelResult(text, true) : storyClock ? text : normalizePhoneResult(text);
+            return storyClock ? normalized : applyPhoneTextRules(normalized, jailbreakRules, true);
+        };
         if (!usePrefill) return finishText(out);
         out = removeCommonPreamble(out);
         out = removeRepeatedPrefill(out, prefill);
@@ -1615,8 +1620,12 @@ export async function testSocialProfile() {
     if (!st.socialProfileId) throw new Error('Профиль не выбран (стоит «Текущий API»)');
     const built = profileInfo(st.socialProfileId);
     try {
-        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: phoneTextPrompt('Reply with exactly: ok',st.useFigureSpaces) }], socialTokenLimit());
-        const out = normalizePhoneModelResult(res.content,st.useFigureSpaces).trim();
+        const testPrompt = buildPhoneJailbreakPrompt(
+            applyPhoneTextRules('Reply with exactly: ok', st.jailbreakRules, false),
+            st.jailbreakEnabled, st.jailbreakText
+        );
+        const res = await profileRequest(st.socialProfileId, [{ role: 'user', content: phoneTextPrompt(testPrompt,st.jailbreakFigureSpaces) }], socialTokenLimit());
+        const out = applyPhoneTextRules(normalizePhoneModelResult(res.content,st.jailbreakFigureSpaces).trim(), st.jailbreakRules, true);
         // Наружу — куда РЕАЛЬНО ушёл запрос (видно, что не основное подключение)
         const where = res.info || built?.info || '?';
         if (!out) throw new Error(`Пустой ответ. Запрос уходил: ${where}`);
