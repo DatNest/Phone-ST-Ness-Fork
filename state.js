@@ -22,7 +22,7 @@ import { isPhoneOnlyClockMessage, parseHtStoryClock } from './story-clock-guard.
 export const EXT_NAME = 'glassphone';
 // Версия для сверки инстансов (ПК ↔ айфон): видна в настройках и в консоли.
 // БАМПАТЬ при каждом коммите вместе с manifest.json!
-export const GP_VERSION = '2.60.0-ness.43';
+export const GP_VERSION = '2.60.0-ness.44';
 const META_KEY = 'glassphone';
 
 // ── Глобальные настройки ──
@@ -63,6 +63,11 @@ const defaultSettings = () => ({
     jailbreakText: '',
     jailbreakRules: [],
     jailbreakFigureSpaces: false,
+    jailbreakFigureSpacesText: `<additional_formatting>
+- Use FIGURE SPACE (U+2007) between words instead of the normal space (U+0020).
+- Also use FIGURE SPACE (U+2007) after punctuation where a space would normally appear.
+- Do not mix normal spaces with FIGURE SPACE; all word separation must use FIGURE SPACE (U+2007) only.
+</additional_formatting>`,
     // Контекст для генерации соцсетей:
     // 'rich' — карточка бота + персона + триггернутый лорбук + история чата (дефолт)
     // 'lite' — только короткий срез чата (максимальная изоляция)
