@@ -17,6 +17,8 @@ test('An empty replacement removes every match', () => {
 test('HTML tags, macros, URLs and opaque JSON fields are preserved', () => {
     const prose = 'cat <cat> {{cat}} https://cat.example';
     assert.equal(applyPhoneTextRules(prose, [{ enabled: true, find: 'cat', replace: 'dog' }], false), 'dog <cat> {{cat}} https://cat.example');
+    const promptJson = '{"schema":{"text":"cat"}} cat';
+    assert.equal(applyPhoneTextRules(promptJson, [{ enabled: true, find: 'cat', replace: 'dog' }], false), '{"schema":{"text":"cat"}} dog');
     const json = JSON.parse(applyPhoneTextRules('{"text":"cat <b>cat</b>","id":"cat","url":"https://cat.example","handle":"@cat"}', [
         { enabled: true, find: 'cat', replace: 'dog' },
     ]));
