@@ -58,9 +58,11 @@ const defaultSettings = () => ({
     // Префилл ответа: отдельное финальное assistant-сообщение с началом JSON.
     // Для несовместимых text-completion путей используется безопасная эмуляция.
     usePrefill: false,
-    // Отдельная опция: просить модель использовать U+2007 между словами.
-    // На выходе эти пробелы всегда нормализуются обратно в обычные.
-    useFigureSpaces: false,
+    // Настройки JAILBREAK и безопасных текстовых замен.
+    jailbreakEnabled: false,
+    jailbreakText: '',
+    jailbreakRules: [],
+    jailbreakFigureSpaces: false,
     // Контекст для генерации соцсетей:
     // 'rich' — карточка бота + персона + триггернутый лорбук + история чата (дефолт)
     // 'lite' — только короткий срез чата (максимальная изоляция)
@@ -179,11 +181,23 @@ export function getSettings() {
     }
     const s = extension_settings[EXT_NAME];
     const def = defaultSettings();
-    // Миграция со старой объединённой опции «префилл + фигурные пробелы»:
-    // если отдельного флага ещё нет, сохраняем прежнее поведение пользователя.
+    // Перенос старого переключателя фигурных пробелов в раздел JAILBREAK.
     const hadFigureSpacesSetting = Object.prototype.hasOwnProperty.call(s, 'useFigureSpaces');
     for (const k in def) if (s[k] === undefined) s[k] = def[k];
-    if (!hadFigureSpacesSetting) s.useFigureSpaces = !!s.usePrefill;
+    if (s.jailbreakFigureSpaces === undefined) {
+        s.jailbreakFigureSpaces = hadFigureSpacesSetting ? !!s.useFigureSpaces : !!s.usePrefill;
+    }
+    delete s.useFigureSpaces;
+    if (typeof s.jailbreakText !== 'string') s.jailbreakText = '';
+    if (!Array.isArray(s.jailbreakRules)) s.jailbreakRules = [];
+    s.jailbreakRules = s.jailbreakRules.filter(rule => rule && typeof rule === 'object')
+        .map((rule, index) => ({
+            id: String(rule.id || 'rule-' + (index + 1)),
+            enabled: rule.enabled !== false,
+            mode: rule.mode === 'regex' ? 'regex' : 'literal',
+            find: String(rule.find ?? ''),
+            replace: String(rule.replace ?? ''),
+        }));
     if (!s.themeCustom || typeof s.themeCustom !== 'object' || Array.isArray(s.themeCustom)) {
         s.themeCustom = { ...def.themeCustom };
     } else {
