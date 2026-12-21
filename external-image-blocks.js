@@ -148,10 +148,10 @@ export async function generatePhoneBlockPrompt(post, { imageContext = '', parser
     if (last >= 0) {
         let content = applyPhoneTextRules(messages[last].content, phoneSettings.jailbreakRules, false);
         content = buildPhoneJailbreakPrompt(content, phoneSettings.jailbreakEnabled, phoneSettings.jailbreakText);
-        messages[last] = { ...messages[last], content: phoneTextPrompt(content, figureSpaces) };
+        messages[last] = { ...messages[last], content: phoneTextPrompt(content, figureSpaces, phoneSettings.jailbreakFigureSpacesText) };
     } else {
         let content = buildPhoneJailbreakPrompt('', phoneSettings.jailbreakEnabled, phoneSettings.jailbreakText);
-        messages.push({ role: 'user', content: phoneTextPrompt(content, figureSpaces) });
+        messages.push({ role: 'user', content: phoneTextPrompt(content, figureSpaces, phoneSettings.jailbreakFigureSpacesText) });
     }
     if (signal?.aborted) throw new DOMException('Генерация остановлена', 'AbortError');
     const presetName = block.api_preset || extension_settings.ExtBlocks.active_api_preset;
